@@ -88,6 +88,7 @@ The board opens at http://localhost:4242. That's all the setup there is: the fir
 - **Select tasks:** `⌘`-click them, or drag on empty board space, then move, tag or delete them together. Drag one and the rest follow.
 - **List view:** the list icon shows the same tasks as rows to sort and group.
 - **Human tasks:** mark a task Human and agents leave it to you. The person icon shows only those.
+- Use the sort arrow in a column header to show P0 through P3 first, then tasks without a priority. Click again to restore manual order. Your browser remembers each column separately.
 - **Due date** — Pick a day in the task panel or clear the field. Open tasks show an overdue badge after that day in your local time. Sort by due date in the list. Use `kanzo add "Ship" --due-date 2028-03-01` from the terminal. Agents and the HTTP API use `due_date` (YYYY-MM-DD) and an empty string clears it.
 - **Column names** — Open Settings → Board → Column names to rename columns across all projects. Clear a name to restore the default. Filters and agents still use the original status codes, such as `doing`.
 - **Priority:** give a task P0, the highest, to P3. Agents take higher ones first, and a task without one counts as P2, so a board without priorities works as before. The list sorts and groups by it. Agents set it with `priority`. Turn Priority off in Settings and agents go by the column again.

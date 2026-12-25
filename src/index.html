@@ -226,7 +226,9 @@ header .repo-link .icon svg { width: 14px; height: 14px; }
   margin: -6px -6px -6px 0; width: 30px; height: 30px; padding: 6px; border: 0; border-radius: 8px;
   background: none; color: var(--faint);
 }
-.column h2 .count + button { margin-left: auto; }
+.column h2 .count + button, .column h2 .priority-sort[hidden] + button { margin-left: auto; }
+.column h2 .priority-sort[aria-pressed="true"] { background: var(--active); color: var(--text); }
+.column.collapsed .priority-sort { display: none; }
 .column h2 button:hover, .column h2 button:focus-visible { background: var(--hover); color: var(--text); }
 .column.collapsed { cursor: pointer; }
 .column.collapsed:hover { background: var(--hover); }

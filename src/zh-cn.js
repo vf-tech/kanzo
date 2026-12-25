@@ -7,6 +7,10 @@
 // 2 条评论, 3 台电脑. Status names translate the column titles only; the stored
 // status values (todo, doing, …) and the MCP API stay English.
 const ZH_CN = {
+  "Sort {0} by priority": "按优先级排列{0}",
+  "Restore manual order": "恢复手动排序",
+  "Sort by priority": "按优先级排序",
+  "Turn off priority sorting to reorder tasks": "请关闭优先级排序后再手动调整任务顺序",
   "Due date": "截止日期",
   "Due {0}": "截止 {0}",
   "Overdue {0}": "已逾期 {0}",

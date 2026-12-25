@@ -151,6 +151,7 @@ function el(tag, attrs = {}, ...children) {
 
 // From Lucide, ISC licence.
 const ICONS = {
+  prioritySort: '<path d="M4 5h10M4 10h7M4 15h4M18 4v16m-4-4 4 4 4-4"/>',
   newProject: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/>',
   board: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/>',
   laptop: '<path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/>',
@@ -760,6 +761,19 @@ function columnName(status) {
   return state.board?.column_names?.[status] || tr(status).replace(/^[a-z]/, (c) => c.toUpperCase());
 }
 
+// Sorting is a view preference. Keep the stored positions for manual order and ties.
+function byPriority(a, b) {
+  return (a.priority ?? 4) - (b.priority ?? 4);
+}
+
+function sortKey(status) {
+  return `kanzo.prioritySort.${state.on}.${status}`;
+}
+
+function prioritySorted(status) {
+  return !isPropertyHidden("priority") && localStorageGet(sortKey(status)) === "1";
+}
+
 function renderColumns() {
   const { statuses, projects, tasks } = state.board;
   const columns = $("#columns");
@@ -787,6 +801,10 @@ function renderColumns() {
         el("h2", {},
           statusIcon(status), el("span", { class: "column-name", title: columnName(status) }, columnName(status)),
           el("span", { class: "count" }),
+          el("button", { class: "priority-sort", onclick: () => {
+            localStorageSet(sortKey(status), prioritySorted(status) ? "0" : "1");
+            renderColumns();
+          } }, icon("prioritySort")),
           // Starts a task in this column, so an idea for later goes straight to backlog. A new task is never finished.
           status === "done" || status === "closed" ? null : el("button", { class: "add", title: tr("New task"), "aria-label": tr("New task"), onclick: () => newTask(status) }, icon("plus")),
           collapsible ? el("button", { class: "collapse", onclick: (e) => { e.stopPropagation(); setCollapsed(status, !isCollapsed(status)); } }) : null),
@@ -820,6 +838,13 @@ function renderColumns() {
     for (const status of statuses) {
       const col = columns.querySelector(`[data-status="${CSS.escape(status)}"]`);
       const mine = tasks.filter((t) => t.status === status && (!humanOnly || t.human));
+      const sorted = prioritySorted(status);
+      const button = col.querySelector(".priority-sort");
+      button.hidden = isPropertyHidden("priority");
+      button.setAttribute("aria-pressed", String(sorted));
+      button.setAttribute("aria-label", tr("Sort {0} by priority", columnName(status)));
+      button.title = sorted ? tr("Restore manual order") : tr("Sort by priority");
+      if (sorted) mine.sort(byPriority);
       const older = hidden(status);
       const count = mine.length + (filtered ? 0 : older);
       col.querySelector("h2 .count").textContent = count ? String(count) : "";
@@ -851,8 +876,6 @@ for (const [select, name] of [[$("#list-sort"), "kanzo.sort"], [$("#list-group")
 function renderList(tasks, all, more) {
   const { statuses, projects } = state.board;
   const by = $("#list-sort").value, group = $("#list-group").value;
-  // Tasks without a priority last, as when grouped; a tie keeps board order, since sort is stable.
-  const rank = (t) => t.priority ?? 4;
   const sorted = !by ? tasks : [...tasks].sort((a, b) => {
     if (by === "due_date") {
       if (!a.due_date || !b.due_date) return Number(!!b.due_date) - Number(!!a.due_date);
@@ -860,7 +883,7 @@ function renderList(tasks, all, more) {
     }
     if (by === "id") return a.id - b.id;
     if (by === "title") return a.title.localeCompare(b.title);
-    if (by === "priority") return rank(a) - rank(b);
+    if (by === "priority") return byPriority(a, b);
     return b[by].localeCompare(a[by]);
   });
   const firstGroups = group === "status" ? statuses : group === "project" ? projects.map((p) => p.slug) : group === "priority" ? ["P0", "P1", "P2", "P3", ""] : [];
@@ -1281,6 +1304,7 @@ function card(t, showProject, row) {
 function wireDrop(col, list, status) {
   const line = el("div", { class: "drop-line" });
   const cardAfter = (y) => {
+    if (prioritySorted(status)) return null;
     const cards = [...list.querySelectorAll(".card:not(.dragging)")];
     return cards.find((c) => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
   };
@@ -1300,6 +1324,11 @@ function wireDrop(col, list, status) {
     if (!id) return;
     const after = cardAfter(e.clientY);
     const dragged = document.querySelector(`.card[data-id="${id}"]`);
+    // A drop within a sorted column must not silently rewrite its manual order.
+    if (prioritySorted(status) && (state.group || [dragged]).every((c) => list.contains(c))) {
+      toast(tr("Turn off priority sorting to reorder tasks"));
+      return;
+    }
     const spot = line.parentNode === list ? line : null;
     state.dropped = true;
     if (fresh === id) fresh = null;
