@@ -1,9 +1,9 @@
-# Format, lint and test every push to main and every pull request.
+# Format, lint and test every push to main or dev and every pull request.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 permissions:
@@ -11,7 +11,9 @@ permissions:
 
 jobs:
   test:
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         # The newest LTS Ubuntu, the newest macOS and the newest Windows.
         os: [ubuntu-26.04, macos-latest, windows-latest]
@@ -24,3 +26,25 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.62.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Install Kanzo into an isolated directory
+        run: cargo install --path . --debug --locked --root target/test-install
+      - name: Check out the original schema 13 release for the round-trip test
+        if: runner.os == 'Linux'
+        uses: actions/checkout@v7
+        with:
+          ref: ff9315baf925b245bc0ce2ec9cdc6256eec6cb3d
+          path: target/legacy
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          cargo build --locked --manifest-path target/legacy/Cargo.toml --target-dir target/legacy-build
+          echo "KANZO_OLD_BIN=$GITHUB_WORKSPACE/target/legacy-build/debug/kanzo" >> "$GITHUB_ENV"
+      - name: Exercise the installed application in Chromium
+        env:
+          KANZO_BIN: target/test-install/bin/kanzo${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: python .github/tests/board.py
