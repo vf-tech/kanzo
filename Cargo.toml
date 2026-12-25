@@ -1,12 +1,12 @@
 [package]
 name = "kanzo"
-version = "0.4.3"
+version = "0.4.4"
 edition = "2024"
 rust-version = "1.89"
 description = "Self-hosted kanban for humans and agents. One 5.0 MB binary, starts in 3 ms, zero setup."
 license = "AGPL-3.0-only"
-repository = "https://github.com/emanuele-em/kanzo"
-homepage = "https://github.com/emanuele-em/kanzo"
+repository = "https://github.com/vf-tech/kanzo"
+homepage = "https://github.com/vf-tech/kanzo"
 readme = "README.md"
 keywords = ["kanban", "mcp", "agents", "todo", "claude"]
 categories = ["command-line-utilities", "development-tools"]

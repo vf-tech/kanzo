@@ -1182,7 +1182,9 @@ mod tests {
     fn changelog_links_each_change() {
         for line in CHANGELOG.lines().filter(|l| l.starts_with("- ")) {
             assert!(
-                line.ends_with(')') && line.contains("](https://github.com/emanuele-em/kanzo/"),
+                line.ends_with(')')
+                    && (line.contains("](https://github.com/emanuele-em/kanzo/")
+                        || line.contains("](https://github.com/vf-tech/kanzo/commit/")),
                 "should end with a link to its pull request or commit, after any `thanks @name`: {line}"
             );
         }

@@ -1,3 +1,9 @@
+> **vf-tech/kanzo**
+>
+> Bu fork’u Windows’ta kurmak için önce Kanzo’yu kapat ve veri klasörünü yedekle. Rust ve MSVC derleme araçları kuruluysa PowerShell’de aşağıdaki komutu çalıştır. Aşağıdaki orijinal proje yükleyicileri resmi Kanzo sürümünü kurar.
+>
+> `cargo install --git https://github.com/vf-tech/kanzo.git --branch main --locked kanzo`
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/kanzo-dark.jpg">

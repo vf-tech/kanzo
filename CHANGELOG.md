@@ -1,3 +1,15 @@
+## 0.4.4
+
+### New features
+
+- Set a due date on a task, spot overdue work on cards and sort the list by date. ([09f2656](https://github.com/vf-tech/kanzo/commit/09f2656542db5d372f1a776f376d893bf6d508d3))
+- Rename columns in Settings → Board → Column names. Agents and filters keep using the original status codes. ([09f2656](https://github.com/vf-tech/kanzo/commit/09f2656542db5d372f1a776f376d893bf6d508d3))
+- Sort individual columns by priority. Click the arrow again to return to manual order. ([7cfcb08](https://github.com/vf-tech/kanzo/commit/7cfcb08641f3ab4606bc2bfffa10387ea0a5c705))
+
+### Updates
+
+- This build checks the vf-tech/kanzo fork for GitHub updates. ([772e6aa](https://github.com/vf-tech/kanzo/commit/772e6aa0a9cce98829d3f98c0ba2f8311428bdce))
+
 ## 0.4.3
 
 ### New features

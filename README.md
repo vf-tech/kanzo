@@ -1,3 +1,9 @@
+> **vf-tech/kanzo**
+>
+> To install this fork on Windows, close Kanzo and back up its data folder. With Rust and the MSVC build tools installed, run this command in PowerShell. The upstream installers further down install the original Kanzo release.
+>
+> `cargo install --git https://github.com/vf-tech/kanzo.git --branch main --locked kanzo`
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/kanzo-dark.jpg">
