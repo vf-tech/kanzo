@@ -280,7 +280,9 @@ struct ListTasksArgs {
     /// One column, or "all". Done is left out by default.
     status: Option<String>,
     /// Words, or tag: status: project: title: description: url: comment: id: comments: images: created: updated:
-    /// priority: is:human is:waiting has: no:, like tag:bug -status:done. Includes done.
+    /// priority: is:human is:waiting has: no:, like tag:bug -status:done. Filters include done by default.
+    /// due:YYYY-MM-DD or a range. Open tasks only for due:overdue, due:today, due:tomorrow,
+    /// due:this-week and due:next-week (board server local time, Monday through Sunday).
     filter: Option<String>,
 }
 
@@ -365,7 +367,8 @@ struct LinkRepoArgs {
 struct NextTaskArgs {
     /// Slug, or "all".
     project: Option<String>,
-    /// As in list_tasks, like tag:bug.
+    /// As in list_tasks, like tag:bug, due:overdue, due:today, due:tomorrow, due:this-week
+    /// or due:next-week (board server local time, Monday through Sunday).
     filter: Option<String>,
 }
 
@@ -1363,6 +1366,27 @@ mod tests {
             assert!(!shown.contains("Next step") && !shown.contains("Comments ("), "{shown}");
             assert!(!shown.contains("waits on") && shown.contains("escalated to the user"), "{shown}");
             assert_eq!(store.list_comments(task.id).unwrap().len(), 1, "hidden, not dropped");
+        });
+    }
+
+    #[test]
+    fn agents_list_and_take_overdue_tasks() {
+        block_on(async {
+            let (dir, home, _) = board();
+            let mut agent = Agent::start(home.clone(), dir.path());
+            let mut call = async |tool: &str, args: Value| {
+                let reply = agent.send(call_message(tool, args, stateless(None))).await.unwrap();
+                assert_ne!(reply["result"]["isError"], true, "{reply}");
+                text(&reply).to_string()
+            };
+            call("create_task", json!({"title":"Fix login","project":"api","due_date":"2000-01-01"})).await;
+            let args = json!({"project":"api","filter":"due:overdue"});
+            let list = call("list_tasks", args.clone()).await;
+            assert!(list.contains("api#2") && !list.contains("api#1"), "{list}");
+            let taken = call("next_task", args.clone()).await;
+            assert!(taken.contains("api#2"), "{taken}");
+            call("update_task", json!({"id":"api#2","status":"done"})).await;
+            assert!(!call("list_tasks", args).await.contains("api#2"));
         });
     }
 

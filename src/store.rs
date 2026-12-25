@@ -1742,9 +1742,9 @@ impl Filter {
             ("images", range) => range_sql(IMAGE_COUNT, range, number)?,
             ("created", range) => range_sql("substr(t.created_at, 1, 10)", range, date)?,
             ("updated", range) => range_sql("substr(t.updated_at, 1, 10)", range, date)?,
-            // Never NULL, so a task without one matches -priority:P0.
-            ("due", range) => format!("coalesce({}, 0)", range_sql("t.due_date", range, date)?),
+            ("due", value) => due_filter(value, "date('now', 'localtime')")?,
             ("has" | "no", "due") => "t.due_date IS NOT NULL".to_string(),
+            // Never NULL, so a task without one matches -priority:P0.
             ("priority", range) => {
                 let level = |text: &str| priority_level(text).map(|n| n.to_string());
                 format!("coalesce({}, 0)", range_sql("t.priority", range, level)?)
@@ -1805,6 +1805,25 @@ fn range_sql(column: &str, range: &str, side: fn(&str) -> Option<String>) -> Opt
 
 fn number(text: &str) -> Option<String> {
     text.parse::<i64>().ok().map(|n| n.to_string())
+}
+
+/// The clock expression is supplied by Kanzo, never by the query. Convert to local
+/// calendar days before adding days so daylight saving changes do not shift dates.
+fn due_filter(value: &str, today: &str) -> Option<String> {
+    let condition = match value {
+        "overdue" => format!("t.due_date < {today}"),
+        "today" => format!("t.due_date = {today}"),
+        "tomorrow" => format!("t.due_date = date({today}, '+1 day')"),
+        // weekday 0 is this week's Sunday, including today if today is Sunday.
+        "this-week" => {
+            format!("t.due_date BETWEEN date({today}, 'weekday 0', '-6 days') AND date({today}, 'weekday 0')")
+        }
+        "next-week" => {
+            format!("t.due_date BETWEEN date({today}, 'weekday 0', '+1 day') AND date({today}, 'weekday 0', '+7 days')")
+        }
+        range => return Some(format!("coalesce({}, 0)", range_sql("t.due_date", range, date)?)),
+    };
+    Some(format!("(t.status NOT IN ('done', 'closed') AND t.due_date IS NOT NULL AND {condition})"))
 }
 
 fn date(text: &str) -> Option<String> {
@@ -3230,6 +3249,42 @@ mod tests {
         }
         assert_eq!(titles(&s.list_tasks(None, Some("doing")).unwrap()).last(), Some(&"a"));
         assert!(s.move_task(a.id, "nope", None).is_err());
+    }
+
+    #[test]
+    fn relative_due_filters_use_monday_to_sunday_and_open_tasks() {
+        let conn = Connection::open_in_memory().unwrap();
+        let matches = |filter, today: &str, due: Option<&str>, status: &str| {
+            let clause = due_filter(filter, "?1").unwrap();
+            let sql = format!("SELECT {clause} FROM (SELECT ?2 AS due_date, ?3 AS status) t");
+            conn.query_row(&sql, params![today, due, status], |r| r.get::<_, bool>(0)).unwrap()
+        };
+        let sunday = "2023-12-31";
+        let monday = "2024-01-01";
+        for (filter, day, expected) in [
+            ("overdue", "2023-12-30", true),
+            ("overdue", sunday, false),
+            ("today", sunday, true),
+            ("today", monday, false),
+            ("tomorrow", monday, true),
+            ("tomorrow", sunday, false),
+            ("this-week", "2023-12-24", false),
+            ("this-week", "2023-12-25", true),
+            ("this-week", sunday, true),
+            ("this-week", monday, false),
+            ("next-week", sunday, false),
+            ("next-week", monday, true),
+            ("next-week", "2024-01-07", true),
+            ("next-week", "2024-01-08", false),
+        ] {
+            assert_eq!(matches(filter, sunday, Some(day), "doing"), expected, "{filter} {day}");
+            assert!(!matches(filter, sunday, None, "todo"));
+            for status in ["done", "closed"] {
+                assert!(!matches(filter, sunday, Some(day), status));
+            }
+        }
+        assert!(matches("this-week", monday, Some("2024-01-07"), "review"));
+        assert!(matches("tomorrow", "2024-02-28", Some("2024-02-29"), "todo"));
     }
 
     #[test]

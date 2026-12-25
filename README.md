@@ -209,6 +209,8 @@ A service can follow the board as it changes, like starting an agent when a task
 
 ## Filter and search
 
+For MCP, call `list_tasks` with `{"project":"all","filter":"due:today"}` to list open tasks due today. Use `due:overdue`, `due:tomorrow`, `due:this-week` or `due:next-week` for other periods. Weeks run Monday through Sunday in the board server’s local time, including earlier days of the current week. These five filters exclude undated, done and closed tasks. With the same filter, `next_task` claims a matching task and moves it to doing.
+
 > [!TIP]
 > **Just ask your agent:** *"take the next kanzo task tagged billing,"* or *"list what's left in kanzo with tag:billing."*
 
