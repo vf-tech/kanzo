@@ -7,6 +7,11 @@
 // 2 条评论, 3 台电脑. Status names translate the column titles only; the stored
 // status values (todo, doing, …) and the MCP API stay English.
 const ZH_CN = {
+  "Due date": "截止日期",
+  "Due {0}": "截止 {0}",
+  "Overdue {0}": "已逾期 {0}",
+  "Column names": "列名",
+  "Leave a name blank to restore the default. Filters and agents use the original status codes.": "留空可恢复默认名称。筛选器和智能体使用原始状态代码。",
   // Status column titles, stored values stay English.
   "backlog": "暂存列",
   "todo": "待办",

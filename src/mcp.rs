@@ -68,7 +68,7 @@ async fn add_at(home: Home, folder: PathBuf, args: CreateTaskArgs) -> Result<Str
     // As for an agent's call: a computer that joined a shared board adds the task there.
     if let Net::Joined(host) = Net::load(&ctx.home) {
         let client = ClientConfig::new(Default::default(), Implementation::new("kanzo", env!("CARGO_PKG_VERSION")));
-        let CreateTaskArgs { title, description, project, tags, status, human, priority, waits_on } = args;
+        let CreateTaskArgs { title, description, project, tags, status, human, priority, due_date, waits_on } = args;
         let texts = [
             ("title", Some(title)),
             ("description", description),
@@ -76,6 +76,7 @@ async fn add_at(home: Home, folder: PathBuf, args: CreateTaskArgs) -> Result<Str
             ("tags", tags),
             ("status", status),
             ("priority", priority),
+            ("due_date", due_date),
             ("waits_on", waits_on),
         ];
         // Only what was passed, as an agent sends it.
@@ -305,6 +306,8 @@ pub struct CreateTaskArgs {
     pub human: Option<bool>,
     /// P0 (highest) to P3.
     pub priority: Option<String>,
+    /// YYYY-MM-DD.
+    pub due_date: Option<String>,
     /// Tasks it waits on, like api#12.
     pub waits_on: Option<String>,
 }
@@ -327,6 +330,8 @@ struct UpdateTaskArgs {
     human: Option<bool>,
     /// P0 (highest) to P3; "" clears.
     priority: Option<String>,
+    /// YYYY-MM-DD; "" clears.
+    due_date: Option<String>,
     /// A link; "" clears.
     url: Option<String>,
     /// Tasks it waits on, like api#12; "" clears.
@@ -606,6 +611,7 @@ impl Kanzo {
                         project_id,
                         human: args.human,
                         priority: args.priority,
+                        due_date: args.due_date,
                         url: args.url,
                         waits_on: args.waits_on,
                         escalated: args.escalated,
@@ -728,10 +734,10 @@ impl ServerHandler for Kanzo {
 
 /// What the create_task tool does, for `kanzo add` too.
 fn create_task(ctx: &Ctx, store: &Store, args: CreateTaskArgs) -> store::Result<String> {
-    let CreateTaskArgs { title, description, project, tags, status, human, priority, waits_on } = args;
+    let CreateTaskArgs { title, description, project, tags, status, human, priority, due_date, waits_on } = args;
     let project = ctx.project(store, project.as_deref())?;
     let status = status.map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty());
-    let patch = TaskPatch { description, status, tags, human, priority, waits_on, ..Default::default() };
+    let patch = TaskPatch { description, status, tags, human, priority, due_date, waits_on, ..Default::default() };
     let t = store.create_task_in(project.id, &title, patch)?;
     Ok(format!("Created {} in {}: {}{}", t.key(), t.status, t.title, waits_note(store, &t)?))
 }
@@ -748,6 +754,9 @@ fn task_line(out: &mut String, t: &Task, hidden: &[String]) {
         None => {
             let _ = write!(out, "{} [{}] ", t.key(), t.status);
         }
+    }
+    if let Some(day) = t.due_date.as_ref().filter(|_| shown(hidden, "due")) {
+        let _ = write!(out, "due {day} ");
     }
     if let Some(p) = t.priority.filter(|_| shown(hidden, "priority")) {
         let _ = write!(out, "P{p} ");
@@ -810,6 +819,9 @@ fn task_detail(ctx: &Ctx, store: &Store, t: &Task) -> store::Result<String> {
     // Right after the status, which it qualifies.
     if shown(&hidden, "waiting") {
         write_waits(&mut out, t);
+    }
+    if let Some(day) = t.due_date.as_ref().filter(|_| shown(&hidden, "due")) {
+        let _ = write!(out, ", due: {day}");
     }
     if let Some(p) = t.priority.filter(|_| shown(&hidden, "priority")) {
         let _ = write!(out, ", priority: P{p}");

@@ -756,6 +756,10 @@ async function deleteProject(p) {
   } catch (err) { toast(err.message); }
 }
 
+function columnName(status) {
+  return state.board?.column_names?.[status] || tr(status).replace(/^[a-z]/, (c) => c.toUpperCase());
+}
+
 function renderColumns() {
   const { statuses, projects, tasks } = state.board;
   const columns = $("#columns");
@@ -774,14 +778,14 @@ function renderColumns() {
   columns.style.display = "";
 
   // Build the columns once per layout so a refresh never wipes a half-typed task.
-  const layout = statuses.join(",") + "|" + state.project;
+  const layout = JSON.stringify([statuses, state.board.column_names, state.project]);
   if (state.layout !== layout) {
     state.layout = layout;
     columns.replaceChildren(...statuses.map((status) => {
       const collapsible = ["backlog", "done", "closed"].includes(status);
       const col = el("section", { class: "column", "data-status": status },
         el("h2", {},
-          statusIcon(status), tr(status),
+          statusIcon(status), el("span", { class: "column-name", title: columnName(status) }, columnName(status)),
           el("span", { class: "count" }),
           // Starts a task in this column, so an idea for later goes straight to backlog. A new task is never finished.
           status === "done" || status === "closed" ? null : el("button", { class: "add", title: tr("New task"), "aria-label": tr("New task"), onclick: () => newTask(status) }, icon("plus")),
@@ -793,7 +797,7 @@ function renderColumns() {
       return col;
     }));
     showCollapsed();
-    $("#bulk-status").replaceChildren(el("option", { value: "", hidden: true }, "Move to…"), ...statuses.map((s) => el("option", { value: s }, s)));
+    $("#bulk-status").replaceChildren(el("option", { value: "", hidden: true }, "Move to…"), ...statuses.map((s) => el("option", { value: s }, columnName(s))));
   }
 
   // During a drag the DOM is being moved by hand; refresh once it ends.
@@ -849,8 +853,16 @@ function renderList(tasks, all, more) {
   const by = $("#list-sort").value, group = $("#list-group").value;
   // Tasks without a priority last, as when grouped; a tie keeps board order, since sort is stable.
   const rank = (t) => t.priority ?? 4;
-  const sorted = !by ? tasks : [...tasks].sort((a, b) =>
-    by === "id" ? a.id - b.id : by === "title" ? a.title.localeCompare(b.title) : by === "priority" ? rank(a) - rank(b) : b[by].localeCompare(a[by]));
+  const sorted = !by ? tasks : [...tasks].sort((a, b) => {
+    if (by === "due_date") {
+      if (!a.due_date || !b.due_date) return Number(!!b.due_date) - Number(!!a.due_date);
+      return a.due_date.localeCompare(b.due_date);
+    }
+    if (by === "id") return a.id - b.id;
+    if (by === "title") return a.title.localeCompare(b.title);
+    if (by === "priority") return rank(a) - rank(b);
+    return b[by].localeCompare(a[by]);
+  });
   const firstGroups = group === "status" ? statuses : group === "project" ? projects.map((p) => p.slug) : group === "priority" ? ["P0", "P1", "P2", "P3", ""] : [];
   const groups = new Map(firstGroups.map((g) => [g, []]));
   const groupOf = (t) => group === "priority" ? priorityLabel(t) : group ? t[group] : "";
@@ -862,7 +874,7 @@ function renderList(tasks, all, more) {
   }
   const names = group === "tags" ? [...groups.keys()].sort((a, b) => !a - !b || a.localeCompare(b)) : [...groups.keys()];
   $("#list").replaceChildren(...names.flatMap((g) => !groups.get(g).length ? [] : [
-    group ? el("h2", { style: group === "status" ? "text-transform:capitalize" : null }, g || (group === "priority" ? tr("No priority") : "No tag"), el("span", { class: "count" }, String(groups.get(g).length))) : null,
+    group ? el("h2", { style: group === "status" ? "text-transform:none" : null }, group === "status" ? columnName(g) : g || (group === "priority" ? tr("No priority") : "No tag"), el("span", { class: "count" }, String(groups.get(g).length))) : null,
     ...groups.get(g).map((t) => card(t, all, true)),
   ]).filter(Boolean), ...more);
 }
@@ -979,13 +991,13 @@ const inRange = (side) => (v) => {
   const ends = v.split("..");
   return ends.length > 1 ? ends.length === 2 && ends.every(side) : side(v.replace(/^(>=|<=|>|<)/, ""));
 };
-const isField = (v) => ["description", "priority", "tags", "url", "comments", "images"].includes(v);
+const isField = (v) => ["description", "due", "priority", "tags", "url", "comments", "images"].includes(v);
 const isPriority = (v) => /^p?[0-3]$/.test(v);
 // What the server takes as each qualifier's value: anything else makes it a plain word.
 const QUALIFIERS = new Map([
   ["tag", anyText], ["status", anyText], ["project", anyText], ["title", anyText], ["description", anyText],
   ["url", anyText], ["comment", anyText], ["id", inRange(isNumber)], ["comments", inRange(isNumber)],
-  ["images", inRange(isNumber)], ["created", inRange(isDate)], ["updated", inRange(isDate)], ["priority", inRange(isPriority)],
+  ["images", inRange(isNumber)], ["created", inRange(isDate)], ["updated", inRange(isDate)], ["due", inRange(isDate)], ["priority", inRange(isPriority)],
   ["is", (v) => ["human", "waiting", "escalated"].includes(v)], ["has", isField], ["no", isField],
 ]);
 
@@ -1046,7 +1058,20 @@ function highlight(name, root, words) {
   CSS.highlights.set(name, new Highlight(...ranges));
 }
 
+function localDay() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+function dueChip(t) {
+  if (!t.due_date || isPropertyHidden("due")) return null;
+  const overdue = t.due_date < localDay() && !["done", "closed"].includes(t.status);
+  return el("span", { class: overdue ? "tag overdue" : "tag" },
+    tr(overdue ? "Overdue {0}" : "Due {0}", t.due_date));
+}
+
 function summary(t, ...extra) {
+  extra.unshift(dueChip(t));
   const chips = [...extra.filter(Boolean), ...(isPropertyHidden("tags") ? [] : t.tags.map((tag) => el("span", { class: "tag" }, tag)))];
   return [
     t.description ? el("span", { class: "desc" }, plainText(t.description)) : null,
@@ -1115,7 +1140,7 @@ function showCollapsed() {
     // to the left one.
     const left = status === "backlog";
     button.replaceChildren(icon(collapsed !== left ? "expand" : "collapse"));
-    button.title = collapsed ? tr("Show {0}", tr(status)) : tr("Collapse {0}", tr(status));
+    button.title = collapsed ? tr("Show {0}", columnName(status)) : tr("Collapse {0}", columnName(status));
     button.setAttribute("aria-label", button.title);
   }
   columns.style.gridTemplateColumns = cols.map((c) => (c.classList.contains("collapsed") ? "48px" : "minmax(260px, 1fr)")).join(" ");
@@ -1476,10 +1501,11 @@ async function refreshTask() {
   showDesc();
   const status = $("#p-status");
   const statuses = state.board ? state.board.statuses : [task.status];
-  status.replaceChildren(...statuses.map((s) => el("option", { value: s }, s)));
+  status.replaceChildren(...statuses.map((s) => el("option", { value: s }, columnName(s))));
   if (!statuses.includes(task.status)) status.append(el("option", { value: task.status }, task.status));
   status.value = task.status;
   $("#p-human").checked = task.human;
+  $("#p-due").value = task.due_date || "";
   $("#p-priority").value = priorityLabel(task);
   $("#p-waits-links").replaceChildren(...waits_on.map(taskLink));
   $("#p-blocks").replaceChildren(...blocks.map(taskLink));
@@ -1680,6 +1706,7 @@ $("#p-desc-view").addEventListener("mousedown", (e) => { if (e.target.closest("a
 $("#p-desc-view").addEventListener("focus", editDesc);
 
 $("#p-status").addEventListener("change", (e) => patchTask({ status: e.target.value }));
+$("#p-due").addEventListener("change", (e) => patchTask({ due_date: e.target.value }));
 $("#p-priority").addEventListener("change", (e) => patchTask({ priority: e.target.value }));
 $("#p-human").addEventListener("change", (e) => patchTask({ human: e.target.checked }));
 
@@ -1800,7 +1827,7 @@ async function findWaits() {
                                                                      onmousedown: (e) => { e.preventDefault(); pickWait(t); } },
       el("span", { class: "mono" }, `#${t.id}`),
       el("span", { class: "title" }, t.title),
-      el("span", { class: "meta" }, t.status))));
+      el("span", { class: "meta" }, columnName(t.status)))));
     if (!waitResults.length) list.append(el("span", { class: "note" }, "No tasks match."));
     list.hidden = false;
     $("#p-waits").setAttribute("aria-expanded", "true");
@@ -1906,7 +1933,7 @@ async function runSearch() {
         el("span", { class: "meta" },
           t.comments ? el("span", { class: "comments", title: plural(t.comments, "comment") },
                           icon("comment"), String(t.comments)) : null,
-          el("span", { class: "mono" }, key(t)), t.status))),
+          el("span", { class: "mono" }, key(t)), columnName(t.status)))),
       ...(results.length ? [] : [el("div", { class: "note" }, q ? tr("No tasks match.") : tr("No tasks yet."))]));
     highlight("search", $("#search-results"), wordsOf(q));
   } catch (err) { toast(err.message); }
@@ -2334,6 +2361,23 @@ $("#settings").addEventListener("click", toggleSettingsMenu);
 
 function openSettings(section = "board") {
   closeMenu();
+  $("#column-names").replaceChildren(...["backlog", "todo", "doing", "review", "done", "closed"].map((column) => {
+    const input = el("input", { class: "field", maxlength: 40, placeholder: tr(column) });
+    input.value = state.board?.column_names?.[column] || "";
+    input.addEventListener("change", async () => {
+      const name = input.value.trim();
+      input.disabled = true;
+      try {
+        await api("PATCH", "/settings", { column, name });
+        input.value = name;
+        await loadBoard();
+      } catch (err) {
+        input.value = state.board?.column_names?.[column] || "";
+        toast(err.message);
+      } finally { input.disabled = false; }
+    });
+    return el("label", { class: "setting" }, el("span", { class: "text" }, tr(column)), input);
+  }));
   $("#settings-backlog").checked = state.board?.statuses.includes("backlog") ?? false;
   $("#settings-closed").checked = state.board?.statuses.includes("closed") ?? false;
   // A board on an older version sends no events_kept.
@@ -2395,8 +2439,8 @@ $("#settings-events-kept").addEventListener("change", async (e) => {
     loadBoard();
   } catch (err) { e.target.value = state.board?.events_kept ?? 1000; toast(err.message); }
 });
-$('.settings-pane[data-section="board"]').append(...["Description", "Priority", "Tags", "URL", "Human", "Waiting", "Created", "Updated", "Comments", "Images"].map((name) => {
-  const property = name.toLowerCase();
+$('.settings-pane[data-section="board"]').append(...["Description", "Due date", "Priority", "Tags", "URL", "Human", "Waiting", "Created", "Updated", "Comments", "Images"].map((name) => {
+  const property = name === "Due date" ? "due" : name.toLowerCase();
   return el("label", { class: "setting" }, el("span", { class: "text" }, tr(name)),
     el("span", { class: "switch" },
       el("input", { type: "checkbox", "data-property": property, "aria-label": tr(name),
@@ -2527,7 +2571,12 @@ window.addEventListener("beforeinstallprompt", (e) => {
 window.addEventListener("appinstalled", () => { $("#install").hidden = true; });
 $("#install").addEventListener("click", () => installPrompt.prompt());
 
+let today = localDay();
 setInterval(() => {
+  if (today !== localDay() && state.board) {
+    today = localDay();
+    renderColumns();
+  }
   document.querySelectorAll("time[datetime]").forEach((t) => { t.textContent = ago(t.getAttribute("datetime")); });
 }, 60000);
 

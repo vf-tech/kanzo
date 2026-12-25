@@ -639,6 +639,7 @@ struct Board {
     hidden_properties: Vec<String>,
     projects: Vec<store::Project>,
     statuses: Vec<String>,
+    column_names: std::collections::BTreeMap<String, String>,
     tasks: Vec<store::Task>,
     version: &'static str,
 }
@@ -664,6 +665,7 @@ async fn board(State(home): Shared, Query(q): Query<BoardQuery>) -> Response {
             hidden_properties: s.hidden_properties()?,
             projects: s.list_projects()?,
             statuses: s.statuses().to_vec(),
+            column_names: s.column_names()?,
             tasks,
             version: update::CURRENT,
         })
@@ -751,6 +753,7 @@ async fn delete_project(State(home): Shared, Path(slug): Path<String>) -> Respon
 
 #[derive(Deserialize)]
 struct NewTask {
+    due_date: Option<String>,
     project: String,
     title: String,
     description: Option<String>,
@@ -760,7 +763,8 @@ struct NewTask {
 async fn create_task(State(home): Shared, Json(t): Json<NewTask>) -> Response {
     with_store(home, move |_, s| {
         let project = s.find_project(&t.project)?;
-        let patch = TaskPatch { description: t.description, status: t.status, ..Default::default() };
+        let patch =
+            TaskPatch { description: t.description, due_date: t.due_date, status: t.status, ..Default::default() };
         s.create_task_in(project.id, &t.title, patch)
     })
     .await
@@ -769,6 +773,7 @@ async fn create_task(State(home): Shared, Json(t): Json<NewTask>) -> Response {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Settings {
+    Column { column: String, name: String },
     Backlog { backlog: bool },
     Closed { closed: bool },
     Property { property: String, visible: bool },
@@ -777,6 +782,7 @@ enum Settings {
 
 async fn update_settings(State(home): Shared, Json(r): Json<Settings>) -> Response {
     with_store(home, move |_, s| match r {
+        Settings::Column { column, name } => s.rename_column(&column, &name),
         Settings::Backlog { backlog } => s.set_column(store::BACKLOG, backlog),
         Settings::Closed { closed } => s.set_column(store::CLOSED, closed),
         Settings::Property { property, visible } => s.set_property(&property, visible),
@@ -809,6 +815,7 @@ async fn get_task(State(home): Shared, Path(id): Path<i64>) -> Response {
 
 #[derive(Deserialize)]
 struct Patch {
+    due_date: Option<String>,
     title: Option<String>,
     description: Option<String>,
     status: Option<String>,
@@ -833,6 +840,7 @@ async fn update_task(State(home): Shared, Path(id): Path<i64>, Json(p): Json<Pat
                 tags: p.tags,
                 human: p.human,
                 priority: p.priority,
+                due_date: p.due_date,
                 url: p.url,
                 waits_on: p.waits_on,
                 escalated: None,
@@ -1626,6 +1634,27 @@ mod tests {
             let tasks = pushed(&push, endpoint, 5).await;
             assert_eq!(tasks.iter().map(|t| (t.id, t.shared)).collect::<Vec<_>>(), [(id, true)]);
             stop.cancel();
+        });
+    }
+
+    #[test]
+    fn column_names_are_persistent_labels_and_can_be_reset() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let tmp = tempfile::tempdir().unwrap();
+            let home = test_home(&tmp);
+            let patch = "PATCH /api/settings HTTP/1.0\r\nHost: 127.0.0.1:PORT";
+            let (_, before) = get_from(&home, "/api/board").await;
+            let name = r#"{"column":"todo","name":" Yapılacaklar "}"#;
+            assert_eq!(status(&home, Net::Private, &[], None, patch, name).await, "200");
+            let (_, after) = get_from(&home, "/api/board").await;
+            assert_eq!(after["column_names"]["todo"], "Yapılacaklar");
+            assert_eq!(before["statuses"], after["statuses"]);
+            assert_ne!(before["changes"], after["changes"]);
+            assert!(home.store().unwrap().rename_column("unknown", "x").is_err());
+            assert!(home.store().unwrap().rename_column("todo", &"a".repeat(41)).is_err());
+            home.store().unwrap().rename_column("todo", "").unwrap();
+            assert!(home.store().unwrap().column_names().unwrap().is_empty());
         });
     }
 

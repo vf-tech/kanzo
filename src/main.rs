@@ -65,6 +65,9 @@ enum Command {
         /// P0 (highest) to P3
         #[arg(long)]
         priority: Option<String>,
+        /// Due date (YYYY-MM-DD)
+        #[arg(long)]
+        due_date: Option<String>,
         /// Tasks it waits on, like api#12
         #[arg(long, value_name = "TASKS")]
         waits_on: Option<String>,
@@ -177,10 +180,11 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         None => web::serve(home, !cli.no_open).await,
         Some(Command::Mcp) => mcp::serve(home).await,
         Some(Command::Connect) => connect::connect(home.config.port),
-        Some(Command::Add { title, description, project, tags, status, priority, waits_on, human }) => {
+        Some(Command::Add { title, description, project, tags, status, priority, due_date, waits_on, human }) => {
             // The arguments of an agent's create_task, so both go the same way.
             let human = human.then_some(true);
-            let args = mcp::CreateTaskArgs { title, description, project, tags, status, human, priority, waits_on };
+            let args =
+                mcp::CreateTaskArgs { title, description, project, tags, status, human, priority, due_date, waits_on };
             println!("{}", mcp::add(home, args).await.map_err(anyhow::Error::msg)?);
             Ok(())
         }

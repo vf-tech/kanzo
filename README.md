@@ -88,6 +88,8 @@ The board opens at http://localhost:4242. That's all the setup there is: the fir
 - **Select tasks:** `⌘`-click them, or drag on empty board space, then move, tag or delete them together. Drag one and the rest follow.
 - **List view:** the list icon shows the same tasks as rows to sort and group.
 - **Human tasks:** mark a task Human and agents leave it to you. The person icon shows only those.
+- **Due date** — Pick a day in the task panel or clear the field. Open tasks show an overdue badge after that day in your local time. Sort by due date in the list. Use `kanzo add "Ship" --due-date 2028-03-01` from the terminal. Agents and the HTTP API use `due_date` (YYYY-MM-DD) and an empty string clears it.
+- **Column names** — Open Settings → Board → Column names to rename columns across all projects. Clear a name to restore the default. Filters and agents still use the original status codes, such as `doing`.
 - **Priority:** give a task P0, the highest, to P3. Agents take higher ones first, and a task without one counts as P2, so a board without priorities works as before. The list sorts and groups by it. Agents set it with `priority`. Turn Priority off in Settings and agents go by the column again.
 - **Images:** paste or drop one into a task or a comment.
 - **Move to another project:** pick it in a task's panel. Its number stays, so `api#12` becomes `web#12`. Agents move it with `project`.
@@ -222,6 +224,7 @@ The board's filter (`f`), search (`/`) and the `filter` of `list_tasks` and `nex
 | `title:`, `description:`, `url:`, `comment:` | text in that field | `title:login`, `comment:"on hold"` |
 | `id:`, `comments:`, `images:` | a number, or a range | `id:12`, `comments:>2`, `images:1..3` |
 | `created:`, `updated:` | a date, or a range | `created:2026-11-05`, `updated:<2026-01-31` |
+| `due:` | a due date or range | `due:<=2028-03-01`, `has:due`, `no:due` |
 | `priority:` | a priority, or a range | `priority:P0`, `priority:<=P1` |
 | `is:human` | tasks for you, not agents | `-is:human` |
 | `is:waiting` | tasks waiting on unfinished ones | `-is:waiting` |

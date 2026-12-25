@@ -148,6 +148,16 @@ const MIGRATIONS: &[&str] = &[
      WHEN new.status <> 'doing' AND new.taken_by IS NOT NULL BEGIN
          UPDATE tasks SET taken_by = NULL WHERE id = new.id;
      END;",
+    "ALTER TABLE tasks ADD COLUMN due_date TEXT;
+     DROP TRIGGER events_task_updated;
+     CREATE TRIGGER events_task_updated AFTER UPDATE ON tasks
+     WHEN old.status IS new.status AND (old.title IS NOT new.title OR old.description IS NOT new.description
+         OR old.tags IS NOT new.tags OR old.url IS NOT new.url OR old.human IS NOT new.human
+         OR old.project_id IS NOT new.project_id OR old.priority IS NOT new.priority
+         OR old.due_date IS NOT new.due_date) BEGIN
+         INSERT INTO events (kind, task_id, project_id, project, status_to)
+         VALUES ('task.updated', new.id, new.project_id, (SELECT slug FROM projects WHERE id = new.project_id), new.status);
+     END;",
 ];
 
 const PROJECT_COLORS: &[&str] = &["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
@@ -229,6 +239,8 @@ pub struct Task {
     /// 0 for P0, the highest, to 3. Left out when there is none, as on most tasks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_date: Option<String>,
     /// An agent handed it to the user, until it next moves to another column. Left out when not, as on most tasks.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub escalated: bool,
@@ -332,6 +344,8 @@ pub struct TaskPatch {
     pub human: Option<bool>,
     /// P0 to P3, or 0 to 3; "" clears it.
     pub priority: Option<String>,
+    /// YYYY-MM-DD, or an empty string to clear.
+    pub due_date: Option<String>,
     /// Task keys, comma-separated; it replaces the list.
     pub waits_on: Option<String>,
     /// Without it, a move to another column clears it.
@@ -365,8 +379,8 @@ pub const CLOSED: &str = "closed";
 pub const FINISHED: [&str; 2] = [DONE, CLOSED];
 
 /// What a task shows besides its id, title and status; each can be turned off in Settings.
-const PROPERTIES: [&str; 10] =
-    ["description", "priority", "tags", "url", "human", "waiting", "created", "updated", "comments", "images"];
+const PROPERTIES: [&str; 11] =
+    ["description", "due", "priority", "tags", "url", "human", "waiting", "created", "updated", "comments", "images"];
 
 /// How next_task ranks before the column's order: a task without a priority counts as P2, the usual
 /// middle, so P0 and P1 go before it, P3 after, and P2 by its place in the column.
@@ -402,6 +416,36 @@ impl Store {
 
     pub fn statuses(&self) -> &[String] {
         &self.statuses
+    }
+
+    // Display names are shared by all projects. Status keys stay stable for agents and filters.
+    pub fn column_names(&self) -> Result<std::collections::BTreeMap<String, String>> {
+        let mut stmt =
+            self.conn.prepare("SELECT substr(key, 8), value FROM meta WHERE key GLOB 'column:*' ORDER BY key")?;
+        Ok(stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn rename_column(&self, status: &str, name: &str) -> Result<()> {
+        if !STATUSES.contains(&status) && !matches!(status, BACKLOG | CLOSED) {
+            return Err(Error::Invalid("unknown column".into()));
+        }
+        let name = name.trim();
+        if name.chars().count() > 40 || name.chars().any(char::is_control) {
+            return Err(Error::Invalid("use up to 40 characters for a column name".into()));
+        }
+        self.write(|c| {
+            let key = format!("column:{status}");
+            if name.is_empty() {
+                c.execute("DELETE FROM meta WHERE key = ?1", [key])?;
+            } else {
+                c.execute(
+                    "INSERT INTO meta (key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    [key.as_str(), name],
+                )?;
+            }
+            c.execute("UPDATE meta SET value = value + 1 WHERE key = 'changes'", [])?;
+            Ok(())
+        })
     }
 
     /// Turns `BACKLOG` or `CLOSED` on or off.
@@ -855,7 +899,7 @@ impl Store {
 
     const TASK_SELECT: &str = "SELECT t.id, p.slug, t.title, t.description, t.status, t.position,
             t.created_at, t.updated_at, (SELECT count(*) FROM comments c WHERE c.task_id = t.id), t.tags, t.human,
-            t.url, t.escalated, t.priority, t.taken_by
+            t.url, t.escalated, t.priority, t.taken_by, t.due_date
         FROM tasks t JOIN projects p ON p.id = t.project_id";
 
     fn task_row(r: &Row) -> rusqlite::Result<Task> {
@@ -870,6 +914,7 @@ impl Store {
             priority: r.get(13)?,
             escalated: r.get(12)?,
             taken_by: r.get(14)?,
+            due_date: r.get(15)?,
             status: r.get(4)?,
             position: r.get(5)?,
             created_at: r.get(6)?,
@@ -1070,20 +1115,44 @@ impl Store {
     }
 
     // One write, or an agent could take a task before it's human, or before it waits.
-    // Uses description, status, tags, human, priority, waits_on.
+    fn check_due_date(&self, value: Option<&str>) -> Result<()> {
+        if let Some(day) = value.filter(|s| !s.is_empty()) {
+            // SQLite normalizes overflow days when applying a modifier.
+            if date(day).is_none()
+                || day.starts_with("0000")
+                || !self.conn.query_row("SELECT date(?1, '+0 days') IS ?1", [day], |r| r.get::<_, bool>(0))?
+            {
+                return Err(Error::Invalid("use a valid due date (YYYY-MM-DD)".into()));
+            }
+        }
+        Ok(())
+    }
+
+    // Uses description, status, tags, human, priority, due_date, waits_on.
     pub fn create_task_in(&self, project_id: i64, title: &str, patch: TaskPatch) -> Result<Task> {
         let title = clean_title(title)?;
         let status = patch.status.as_deref().unwrap_or(STATUSES[0]);
         self.check_status(status)?;
         let description = patch.description.as_deref().unwrap_or("").trim();
         let tags = clean_tags(patch.tags.as_deref().unwrap_or("")).join(",");
+        self.check_due_date(patch.due_date.as_deref())?;
         let priority = patch.priority.as_deref().map(clean_priority).transpose()?.flatten();
         let id = self.write(|c| {
             let position = Self::end_of_column(c, status, 0)?;
             c.execute(
-                "INSERT INTO tasks (project_id, title, description, status, position, tags, human, priority) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![project_id, title, description, status, position, tags, patch.human.unwrap_or(false), priority],
+                "INSERT INTO tasks (project_id, title, description, status, position, tags, human, priority, due_date) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, nullif(?9, ''))",
+                params![
+                    project_id,
+                    title,
+                    description,
+                    status,
+                    position,
+                    tags,
+                    patch.human.unwrap_or(false),
+                    priority,
+                    patch.due_date
+                ],
             )?;
             let id = c.last_insert_rowid();
             if let Some(keys) = &patch.waits_on {
@@ -1166,6 +1235,7 @@ impl Store {
             self.check_status(s)?;
         }
         let tags = patch.tags.as_deref().map(|t| clean_tags(t).join(","));
+        self.check_due_date(patch.due_date.as_deref())?;
         let priority = patch.priority.as_deref().map(clean_priority).transpose()?;
         Ok(Edit { patch, title, url, tags, priority })
     }
@@ -1189,12 +1259,12 @@ impl Store {
                    description = coalesce(?5, description), url = coalesce(?7, url),
                    status = coalesce(?8, status), position = coalesce(?9, position),
                    escalated = coalesce(?10, escalated), priority = iif(?11, ?12, priority),
-                   taken_by = coalesce(?13, taken_by), updated_at = {NOW}
+                   taken_by = coalesce(?13, taken_by), due_date = nullif(coalesce(?14, due_date), ''), updated_at = {NOW}
                  WHERE id = ?6 AND (coalesce(?1, title), coalesce(?2, project_id), coalesce(?3, human),
                    coalesce(?4, tags), coalesce(?5, description), coalesce(?7, url), coalesce(?8, status),
-                   coalesce(?10, escalated), iif(?11, ?12, priority), coalesce(?13, taken_by))
+                   coalesce(?10, escalated), iif(?11, ?12, priority), coalesce(?13, taken_by), nullif(coalesce(?14, due_date), ''))
                    -- IS NOT, as a priority or taken_by can be NULL, which <> can't tell apart.
-                   IS NOT (title, project_id, human, tags, description, url, status, escalated, priority, taken_by)"
+                   IS NOT (title, project_id, human, tags, description, url, status, escalated, priority, taken_by, due_date)"
             ),
             params![
                 edit.title,
@@ -1209,7 +1279,7 @@ impl Store {
                 escalated,
                 edit.priority.is_some(),
                 edit.priority.flatten(),
-                taken_by
+                taken_by, patch.due_date
             ],
         )?;
         // The events trigger doesn't watch escalated: one that changes in place is written here.
@@ -1575,7 +1645,7 @@ const IMAGE_COUNT: &str = "(SELECT count(*) FROM images WHERE task_id = t.id)";
 /// Computed, never stored: reopening a task blocks what waits on it again, with nothing to keep in step.
 const WAITING: &str = "EXISTS (SELECT 1 FROM task_waits w JOIN tasks b ON b.id = w.waits_on_id
     WHERE w.task_id = t.id AND b.status <> 'done' AND b.status <> 'closed')";
-const QUALIFIERS: [&str; 16] = [
+const QUALIFIERS: [&str; 17] = [
     "tag",
     "status",
     "project",
@@ -1588,6 +1658,7 @@ const QUALIFIERS: [&str; 16] = [
     "images",
     "created",
     "updated",
+    "due",
     "priority",
     "is",
     "has",
@@ -1672,6 +1743,8 @@ impl Filter {
             ("created", range) => range_sql("substr(t.created_at, 1, 10)", range, date)?,
             ("updated", range) => range_sql("substr(t.updated_at, 1, 10)", range, date)?,
             // Never NULL, so a task without one matches -priority:P0.
+            ("due", range) => format!("coalesce({}, 0)", range_sql("t.due_date", range, date)?),
+            ("has" | "no", "due") => "t.due_date IS NOT NULL".to_string(),
             ("priority", range) => {
                 let level = |text: &str| priority_level(text).map(|n| n.to_string());
                 format!("coalesce({}, 0)", range_sql("t.priority", range, level)?)
@@ -3157,6 +3230,27 @@ mod tests {
         }
         assert_eq!(titles(&s.list_tasks(None, Some("doing")).unwrap()).last(), Some(&"a"));
         assert!(s.move_task(a.id, "nope", None).is_err());
+    }
+
+    #[test]
+    fn due_dates_are_calendar_days_and_edits_preserve_them() {
+        let (_dir, s) = store();
+        let p = s.create_project("api", "", None).unwrap();
+        let due = |day: &str| TaskPatch { due_date: Some(day.into()), ..Default::default() };
+        for bad in ["2025-02-29", "2024-04-31", "2025-13-10", "0000-01-01", "2026-1-1", "today"] {
+            assert!(s.create_task_in(p.id, "Invalid", due(bad)).is_err());
+        }
+        let t = s.create_task_in(p.id, "Ship", due("2028-02-29")).unwrap();
+        assert_eq!(s.search("due:<=2028-03-01", None).unwrap().len(), 1);
+        let moved = s.update_task(t.id, TaskPatch { status: Some("doing".into()), ..Default::default() }).unwrap();
+        assert_eq!(moved.due_date.as_deref(), Some("2028-02-29"));
+        let start = s.last_event().unwrap();
+        assert!(s.update_task(t.id, due("2028-02-30")).is_err());
+        s.update_task(t.id, due("2028-02-29")).unwrap();
+        s.update_task(t.id, due("2028-03-01")).unwrap();
+        assert!(s.update_task(t.id, due("")).unwrap().due_date.is_none());
+        assert_eq!(s.search("no:due", None).unwrap().len(), 1);
+        assert_eq!(kinds(&s, start).into_iter().map(|e| e.0).collect::<Vec<_>>(), ["task.updated", "task.updated"]);
     }
 
     #[test]

@@ -49,6 +49,8 @@ struct TaskOut {
     /// P0 to P3, as the board shows it; left out when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     priority: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    due_date: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     escalated: bool,
     waits_on: Vec<String>,
@@ -69,6 +71,7 @@ impl TaskOut {
             tags: task.tags,
             url: task.url,
             human: task.human,
+            due_date: task.due_date,
             priority: task.priority.map(|p| format!("P{p}")),
             escalated: task.escalated,
             waits_on,
@@ -158,6 +161,9 @@ fn markdown(board: &Board) -> String {
                     short_time(&t.created_at),
                     short_time(&t.updated_at)
                 );
+                if let Some(day) = &t.due_date {
+                    let _ = writeln!(md, "Due: {day}.");
+                }
                 if let Some(p) = &t.priority {
                     let _ = writeln!(md, "Priority: {p}.");
                 }

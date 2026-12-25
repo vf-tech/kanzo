@@ -361,6 +361,15 @@ html:not([data-hide~="waiting"]) .card.waiting:not(:hover) { opacity: .6; }
 .props select { width: auto; padding: 4px 30px 4px 12px; border-radius: 99px; text-transform: capitalize; }
 .props span { color: var(--text); }
 .props > [data-prop] { display: contents; }
+#p-due { width: auto; max-width: 100%; padding: 4px 10px; }
+#column-names input { width: 60%; }
+#column-names .text { text-transform: capitalize; }
+.settings-pane summary { cursor: pointer; font-weight: 600; }
+#bulk-status, #p-status, .column-name { text-transform: none; }
+#p-status { max-width: 100%; }
+.column-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag.overdue { color: var(--danger); background: var(--danger-bg); }
+[data-hide~="due"] [data-prop="due"],
 [data-hide~="description"] .desc, [data-hide~="description"] [data-prop="description"],
 [data-hide~="tags"] [data-prop="tags"], [data-hide~="url"] [data-prop="url"],
 [data-hide~="priority"] .prio, [data-hide~="priority"] [data-prop="priority"],
@@ -611,7 +620,7 @@ html:not(.ready) aside { visibility: hidden; }
     <div id="filters"></div>
     <span class="query" id="filter-box" hidden><span class="query-mirror" aria-hidden="true"><span></span></span><input type="search" id="filter" placeholder="Filter board" title="Show only the tasks that match, like tag:bug or -status:done (f)" aria-label="Filter the board" autocomplete="off" spellcheck="false"></span>
     <span id="list-tools" hidden>
-      <label class="pick"><span aria-hidden="true">Sort by</span><select class="field" id="list-sort" aria-label="Sort by"><option value="">Board order</option><option value="updated_at">Updated</option><option value="created_at">Created</option><option value="title">Title</option><option value="priority">Priority</option><option value="id">ID</option></select></label>
+      <label class="pick"><span aria-hidden="true">Sort by</span><select class="field" id="list-sort" aria-label="Sort by"><option value="">Board order</option><option value="updated_at">Updated</option><option value="created_at">Created</option><option value="due_date">Due date</option><option value="title">Title</option><option value="priority">Priority</option><option value="id">ID</option></select></label>
       <label class="pick"><span aria-hidden="true">Group by</span><select class="field" id="list-group" aria-label="Group by"><option value="">None</option><option value="status">Status</option><option value="project">Project</option><option value="priority">Priority</option><option value="tags">Tag</option></select></label>
     </span>
     <button class="ghost" id="view" title="Show as a list" aria-label="Show as a list" aria-pressed="false" hidden><span class="icon" data-icon="list"></span></button>
@@ -646,6 +655,7 @@ html:not(.ready) aside { visibility: hidden; }
     <textarea class="inline title-input" id="p-title" rows="1" spellcheck="false" placeholder="Task title"></textarea>
     <div class="props">
       Status <span><select class="field" id="p-status"></select></span>
+      <div data-prop="due"><label for="p-due">Due date</label><span><input class="field" type="date" id="p-due" min="0001-01-01" max="9999-12-31"></span></div>
       <div data-prop="priority">Priority <span><select class="field" id="p-priority"><option value="">No priority</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option></select></span></div>
       <div data-prop="tags">Tags <span><input class="inline" id="p-tags" placeholder="Add tags, like bug, ui" autocomplete="off" spellcheck="false"></span></div>
       <div data-prop="url">URL <span><input class="inline" id="p-url" type="url" placeholder="Add a link, like a pull request" autocomplete="off" spellcheck="false"></span></div>
@@ -711,6 +721,11 @@ html:not(.ready) aside { visibility: hidden; }
           <span class="text">Events kept<span>Recent changes /api/events remembers for services</span></span>
           <input class="field" type="number" id="settings-events-kept" min="100" max="100000" step="100" style="width:7em" aria-label="Events kept">
         </label>
+        <details>
+          <summary>Column names</summary>
+          <p>Leave a name blank to restore the default. Filters and agents use the original status codes.</p>
+          <div id="column-names"></div>
+        </details>
         <h3>Task properties</h3>
         <p>Turn one off to hide it on the board and leave it out of what agents get. Nothing is deleted.</p>
       </section>
