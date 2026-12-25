@@ -363,7 +363,25 @@ html:not([data-hide~="waiting"]) .card.waiting:not(:hover) { opacity: .6; }
 .props select { width: auto; padding: 4px 30px 4px 12px; border-radius: 99px; text-transform: capitalize; }
 .props span { color: var(--text); }
 .props > [data-prop] { display: contents; }
-#p-due { width: auto; max-width: 100%; padding: 4px 10px; }
+#p-due { padding: 5px 12px; background: var(--col); border: 1px solid var(--border); border-radius: 9px; }
+#due-dialog { width: min(344px, 96vw); border: 1px solid var(--border); padding: 14px; border-radius: 18px;
+  background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+#due-dialog::backdrop { background: rgba(0,0,0,.26); }
+#due-dialog button { padding: 6px; min-height: 34px; background: transparent; border: none; border-radius: 9px; }
+#due-dialog button:hover, #p-due:hover { background: var(--hover); }
+#due-dialog :focus-visible, #p-due:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+#due-dialog button:disabled { opacity: .3; cursor: default; }
+.due-head, .due-actions, #due-dialog form { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.due-head:first-child button { width: 36px; font-size: 22px; line-height: 1; }
+.due-days { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 3px; margin: 10px 0; text-align: center; }
+.due-days span { color: var(--muted); font-size: 12px; padding-bottom: 4px; }
+.due-days .weekend { color: var(--link); }
+.due-days [aria-current] { box-shadow: inset 0 0 0 1px var(--link); font-weight: 600; }
+#due-dialog .due-days [aria-pressed=true] { background: var(--accent); color: var(--accent-text); }
+.due-actions { color: var(--link); font-size: 13px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--border); }
+#due-dialog form input { min-width: 0; }
+#due-dialog form { margin-bottom: 6px; }
+.due-head:last-child { color: var(--muted); }
 #column-names input { width: 60%; }
 #column-names .text { text-transform: capitalize; }
 .settings-pane summary { cursor: pointer; font-weight: 600; }
@@ -657,7 +675,7 @@ html:not(.ready) aside { visibility: hidden; }
     <textarea class="inline title-input" id="p-title" rows="1" spellcheck="false" placeholder="Task title"></textarea>
     <div class="props">
       Status <span><select class="field" id="p-status"></select></span>
-      <div data-prop="due"><label for="p-due">Due date</label><span><input class="field" type="date" id="p-due" min="0001-01-01" max="9999-12-31"></span></div>
+      <div data-prop="due"><label for="p-due">Due date</label><span><button type="button" id="p-due" aria-haspopup="dialog" aria-controls="due-dialog"></button></span></div>
       <div data-prop="priority">Priority <span><select class="field" id="p-priority"><option value="">No priority</option><option>P0</option><option>P1</option><option>P2</option><option>P3</option></select></span></div>
       <div data-prop="tags">Tags <span><input class="inline" id="p-tags" placeholder="Add tags, like bug, ui" autocomplete="off" spellcheck="false"></span></div>
       <div data-prop="url">URL <span><input class="inline" id="p-url" type="url" placeholder="Add a link, like a pull request" autocomplete="off" spellcheck="false"></span></div>
@@ -685,6 +703,7 @@ html:not(.ready) aside { visibility: hidden; }
   </div>
 </div>
 
+<dialog id="due-dialog" aria-label="Due date"></dialog>
 <div class="search-dialog" id="settings-dialog" hidden>
   <div class="settings-window" role="dialog" aria-labelledby="settings-title">
     <div class="settings-head">

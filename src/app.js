@@ -703,7 +703,7 @@ document.addEventListener("mousedown", (e) => {
   if (!e.target.closest(".menu, .nav .more, #settings, #network, #network-menu, .project-pick")) closeMenu();
 });
 document.addEventListener("mousedown", (e) => {
-  if (state.task && e.button === 0 && !e.target.closest("#panel, .card, .menu, .search-dialog")) closeTask();
+  if (state.task && e.button === 0 && !e.target.closest("#panel, .card, .menu, .search-dialog, #due-dialog")) closeTask();
 });
 window.addEventListener("resize", closeMenu);
 window.addEventListener("blur", closeMenu);
@@ -1469,6 +1469,7 @@ const taskLink = (t) => el("button", { type: "button", class: "tag", title: key(
   statusIcon(t.status), el("span", {}, t.title));
 
 async function openTask(id) {
+  if (dueDialog.open) dueDialog.close();
   if (state.menu === PROJECT_PICK_MENU) closeMenu();
   clearSelection();
   leavePanelField();
@@ -1493,6 +1494,7 @@ function leavePanelField() {
 }
 
 function closeTask() {
+  if (dueDialog.open) dueDialog.close();
   if (state.menu === PROJECT_PICK_MENU) closeMenu();
   leavePanelField();
   dropFresh();
@@ -1534,7 +1536,7 @@ async function refreshTask() {
   if (!statuses.includes(task.status)) status.append(el("option", { value: task.status }, task.status));
   status.value = task.status;
   $("#p-human").checked = task.human;
-  $("#p-due").value = task.due_date || "";
+  $("#p-due").textContent = task.due_date || tr("Set date");
   $("#p-priority").value = priorityLabel(task);
   $("#p-waits-links").replaceChildren(...waits_on.map(taskLink));
   $("#p-blocks").replaceChildren(...blocks.map(taskLink));
@@ -1735,7 +1737,115 @@ $("#p-desc-view").addEventListener("mousedown", (e) => { if (e.target.closest("a
 $("#p-desc-view").addEventListener("focus", editDesc);
 
 $("#p-status").addEventListener("change", (e) => patchTask({ status: e.target.value }));
-$("#p-due").addEventListener("change", (e) => patchTask({ due_date: e.target.value }));
+// Calendar arithmetic uses UTC dates only, anchored to the user's local day.
+const dueDialog = $("#due-dialog");
+const dueLocale = LANG === "zh-cn" ? LANG : navigator.language;
+const dayFormat = (options) => new Intl.DateTimeFormat(dueLocale, { ...options, calendar: "gregory", timeZone: "UTC" });
+const fullDay = dayFormat({ dateStyle: "full" });
+const monthTitle = dayFormat({ month: "long", year: "numeric" });
+const weekday = dayFormat({ weekday: "short" });
+const isoDay = (date) => date.toISOString().slice(0, 10);
+const mondayIndex = (date) => (date.getUTCDay() + 6) % 7;
+
+function chooseDue(value) {
+  dueDialog.close();
+  if (panelTask && value !== (panelTask.due_date || "")) patchTask({ due_date: value });
+}
+
+function openDueCalendar() {
+  if (!panelTask) return;
+  const today = localDay();
+  const selected = panelTask.due_date;
+  const cursor = new Date(selected || today);
+  const title = el("strong", { "aria-live": "polite" });
+  const days = el("div", { class: "due-days" });
+  const button = (label, onclick, text = label) => el("button", { type: "button", "aria-label": label, onclick }, text);
+  const prev = button(tr("Previous month"), () => moveMonth(-1), "‹");
+  const next = button(tr("Next month"), () => moveMonth(1), "›");
+  const labels = Array.from({ length: 7 }, (_, i) =>
+    el("span", {}, weekday.format(Date.UTC(2024, 0, 1 + i)))); // Jan 1, 2024 was Monday.
+
+  function draw() {
+    title.textContent = monthTitle.format(cursor);
+    prev.disabled = cursor.getUTCFullYear() === 1 && cursor.getUTCMonth() === 0;
+    next.disabled = cursor.getUTCFullYear() === 9999 && cursor.getUTCMonth() === 11;
+    const day = new Date(cursor);
+    day.setUTCDate(1);
+    days.replaceChildren(...labels);
+    const start = mondayIndex(day);
+    while (day.getUTCMonth() === cursor.getUTCMonth()) {
+      const iso = isoDay(day);
+      const cell = button(fullDay.format(day), () => chooseDue(iso), String(day.getUTCDate()));
+      if (day.getUTCDate() === 1) cell.style.gridColumnStart = start + 1;
+      if (mondayIndex(day) >= 5) cell.className = "weekend";
+      if (iso === today) cell.setAttribute("aria-current", "date");
+      cell.setAttribute("aria-pressed", String(iso === selected));
+      cell.tabIndex = day.getUTCDate() === cursor.getUTCDate() ? 0 : -1;
+      days.append(cell);
+      day.setUTCDate(day.getUTCDate() + 1);
+    }
+  }
+
+  function moveMonth(step) {
+    if (step < 0 ? prev.disabled : next.disabled) return;
+    const wanted = cursor.getUTCDate();
+    cursor.setUTCMonth(cursor.getUTCMonth() + step + 1, 0);
+    cursor.setUTCDate(Math.min(wanted, cursor.getUTCDate()));
+    draw();
+  }
+
+  const focusDay = () => days.querySelector('[tabindex="0"]').focus();
+  days.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    if (step) {
+      const dest = new Date(cursor);
+      dest.setUTCDate(dest.getUTCDate() + step);
+      if (dest.getUTCFullYear() < 1 || dest.getUTCFullYear() > 9999) return;
+      cursor.setTime(dest.getTime());
+      draw();
+    } else if (e.key === "PageUp" || e.key === "PageDown") {
+      moveMonth(e.key === "PageUp" ? -1 : 1);
+    } else return;
+    e.preventDefault();
+    focusDay();
+  });
+
+  const shortcut = (label, offset) => button(tr(label), () => {
+    const date = new Date(localDay());
+    date.setUTCDate(date.getUTCDate() + offset(date));
+    chooseDue(isoDay(date));
+  });
+  const input = el("input", { class: "field", "aria-label": tr("Due date"), placeholder: "YYYY-MM-DD",
+                              value: selected || "", maxlength: 10 });
+  const form = el("form", { onsubmit: (e) => {
+    e.preventDefault();
+    const value = input.value.trim();
+    if (value && (!isDate(value) || value.startsWith("0000") || !Number.isFinite(Date.parse(value)) || isoDay(new Date(value)) !== value)) {
+      input.setCustomValidity(tr("Enter a valid date (YYYY-MM-DD)"));
+      input.reportValidity();
+      return;
+    }
+    chooseDue(value);
+  } }, input, el("button", { type: "submit" }, tr("Save")));
+  input.addEventListener("input", () => input.setCustomValidity(""));
+  dueDialog.replaceChildren(
+    el("div", { class: "due-head" }, prev, title, next),
+    days,
+    el("div", { class: "due-actions" }, shortcut("Today", () => 0), shortcut("Tomorrow", () => 1),
+      shortcut("Next Monday", (date) => 7 - mondayIndex(date))),
+    form,
+    el("div", { class: "due-head" }, button(tr("Clear"), () => chooseDue("")), button(tr("Cancel"), () => dueDialog.close())));
+  draw();
+  dueDialog.showModal();
+  focusDay();
+}
+
+dueDialog.addEventListener("keydown", (e) => e.stopPropagation());
+dueDialog.addEventListener("click", (e) => {
+  if (e.target === dueDialog && !dueDialog.matches(":hover")) dueDialog.close();
+});
+$("#p-due").addEventListener("click", openDueCalendar);
+
 $("#p-priority").addEventListener("change", (e) => patchTask({ priority: e.target.value }));
 $("#p-human").addEventListener("change", (e) => patchTask({ human: e.target.checked }));
 

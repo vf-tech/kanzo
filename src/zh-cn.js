@@ -7,6 +7,15 @@
 // 2 条评论, 3 台电脑. Status names translate the column titles only; the stored
 // status values (todo, doing, …) and the MCP API stay English.
 const ZH_CN = {
+  "Enter a valid date (YYYY-MM-DD)": "请输入有效日期 (YYYY-MM-DD)",
+  "Save": "保存",
+  "Clear": "清除",
+  "Next Monday": "下周一",
+  "Tomorrow": "明天",
+  "Today": "今天",
+  "Next month": "下个月",
+  "Previous month": "上个月",
+  "Set date": "设置日期",
   "Sort {0} by priority": "按优先级排列{0}",
   "Restore manual order": "恢复手动排序",
   "Sort by priority": "按优先级排序",
