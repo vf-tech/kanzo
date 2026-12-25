@@ -23,7 +23,28 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
-For a change to the board, also try it in a browser, in light and dark mode.
+### Board regression tests
+
+Use Python 3.12 and a virtual environment. From the repository root, run
+
+```sh
+cargo build --locked
+python -m pip install playwright==1.62.0
+python -m playwright install chromium
+python .github/tests/board.py
+```
+
+Each test launches Kanzo with a temporary home and generated data. Set `KANZO_BIN` to test an installed executable and `CHROMIUM_BIN` to use an existing Chromium. The calendar test covers Turkish and US English in light and dark mode.
+
+To include the database round trip, build the original v0.4.3 commit in a separate worktree. For example, on Linux
+
+```sh
+git worktree add --detach ../kanzo-v043 ff9315baf925b245bc0ce2ec9cdc6256eec6cb3d
+cargo build --locked --manifest-path ../kanzo-v043/Cargo.toml
+KANZO_OLD_BIN=../kanzo-v043/target/debug/kanzo python .github/tests/board.py
+```
+
+The Linux CI job runs this check. Without `KANZO_OLD_BIN` the runner reports it as skipped. The Rust suite always checks migration from schema 13. To see timings for listing, filtering and claiming tasks on a synthetic board, run `cargo test --locked ten_thousand_tasks -- --nocapture`. The test checks the rows returned and reports timings without a machine-specific time limit.
 
 ## What a good change looks like
 

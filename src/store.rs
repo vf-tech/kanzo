@@ -3131,6 +3131,77 @@ mod tests {
     }
 
     #[test]
+    fn schema_13_keeps_task_data_and_links_after_upgrade_and_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kanzo.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)").unwrap();
+        for migration in &MIGRATIONS[..13] {
+            db.execute_batch(migration).unwrap();
+        }
+        db.execute_batch(
+            "INSERT INTO meta VALUES ('schema_version','13'), ('compatible','4');
+             INSERT INTO projects (id,slug,name) VALUES (7,'demo','Deneme');
+             INSERT INTO tasks (id,project_id,title,status,position,priority,tags)
+             VALUES (11,7,'Ön hazırlık','doing',1,0,'test'), (12,7,'Yayınla','todo',1,2,'');
+             INSERT INTO task_waits VALUES (12,11);
+             INSERT INTO comments (task_id,author,body) VALUES (11,'test','İlk yorum');",
+        )
+        .unwrap();
+        let events: i64 = db.query_row("SELECT count(*) FROM events", [], |r| r.get(0)).unwrap();
+        drop(db);
+        for _ in 0..2 {
+            let s = Store::open(&path, None).unwrap();
+            s.migrate().unwrap();
+            let t = s.get_task(11).unwrap();
+            assert_eq!(t.title, "Ön hazırlık");
+            assert_eq!(t.priority, Some(0));
+            assert_eq!(t.tags, ["test"]);
+            assert!(t.due_date.is_none());
+            assert_eq!(s.task_links(12, false).unwrap()[0].id, 11);
+            assert_eq!(s.list_comments(11).unwrap()[0].body, "İlk yorum");
+            assert_eq!(s.conn.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0)).unwrap(), events);
+            assert!(!s.conn.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+        }
+    }
+
+    #[test]
+    fn column_names_survive_reopening_without_changing_status_codes() {
+        let (dir, s) = store();
+        let label = "İğ".repeat(20);
+        s.rename_column("doing", &label).unwrap();
+        assert!(s.rename_column("doing", &format!("{label}ş")).is_err());
+        drop(s);
+        let s = Store::open(&dir.path().join("kanzo.db"), None).unwrap();
+        assert_eq!(s.column_names().unwrap()["doing"], label);
+        assert!(s.check_status("doing").is_ok());
+        assert!(s.check_status(&label).is_err());
+    }
+
+    #[test]
+    fn ten_thousand_tasks_can_be_listed_filtered_and_claimed() {
+        let (_dir, s) = store();
+        let p = s.create_project("bench", "", None).unwrap();
+        s.conn
+            .execute(
+                "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<10000)
+             INSERT INTO tasks(project_id,title,position,status,priority,due_date)
+             SELECT ?1, 'Task ' || n, n, 'todo', n % 4, CASE WHEN n % 2=0 THEN '2028-01-01' END FROM seq",
+                [p.id],
+            )
+            .unwrap();
+        let start = std::time::Instant::now();
+        assert_eq!(s.list_tasks(Some(p.id), None).unwrap().len(), 10000);
+        let listed = start.elapsed();
+        let filter = "due:2028-01-01 priority:P0";
+        assert_eq!(s.search_for_agent(filter).unwrap().len(), 2500);
+        let filtered = start.elapsed();
+        let next = s.next_task_matching(Some(p.id), filter, None).unwrap().unwrap();
+        assert_eq!(next.title, "Task 4");
+        eprintln!("10k tasks: list {listed:?}, filter {:?}, claim {:?}", filtered - listed, start.elapsed() - filtered);
+    }
+
+    #[test]
     fn migration_moves_repos_to_their_own_table() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("kanzo.db");

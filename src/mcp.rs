@@ -1370,6 +1370,35 @@ mod tests {
     }
 
     #[test]
+    fn agents_create_change_and_clear_due_dates() {
+        block_on(async {
+            let (dir, home, _) = board();
+            let mut agent = Agent::start(home.clone(), dir.path());
+            let mut call = async |tool: &str, args: Value| {
+                let reply = agent.send(call_message(tool, args, stateless(None))).await.unwrap();
+                (reply["result"]["isError"] == true, text(&reply).to_string())
+            };
+            let (error, _) =
+                call("create_task", json!({"project":"api","title":"Release","due_date":"2028-02-29"})).await;
+            assert!(!error);
+            let id = json!({"id":"api#2"});
+            assert!(call("get_task", id.clone()).await.1.contains("due: 2028-02-29"));
+            for (date, invalid) in [("2029-02-29", true), ("2029-03-01", false), ("", false)] {
+                let (error, _) = call("update_task", json!({"id":"api#2","due_date":date})).await;
+                assert_eq!(error, invalid);
+                let (error, detail) = call("get_task", id.clone()).await;
+                assert!(!error);
+                let expected = if invalid { "2028-02-29" } else { date };
+                if expected.is_empty() {
+                    assert!(!detail.contains("due:"));
+                } else {
+                    assert!(detail.contains(&format!("due: {expected}")), "{detail}");
+                }
+            }
+        });
+    }
+
+    #[test]
     fn agents_list_and_take_overdue_tasks() {
         block_on(async {
             let (dir, home, _) = board();
