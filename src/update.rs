@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
-const RELEASES: &str = "https://github.com/emanuele-em/kanzo/releases/latest/download";
+const RELEASES: &str = "https://github.com/vf-tech/kanzo/releases/latest/download";
 
 /// A Kanzo from Homebrew asks Homebrew: a release reaches it hours later, once its tests pass,
 /// and until then `brew upgrade kanzo` has nothing to install.
