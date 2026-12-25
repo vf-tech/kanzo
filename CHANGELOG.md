@@ -1,3 +1,10 @@
+## 0.4.5
+
+### New features
+
+- The due date calendar starts on Monday in every browser locale. Pick today, tomorrow or next Monday with one click. ([8a2e2f1](https://github.com/vf-tech/kanzo/commit/8a2e2f17b8ca87d74145cbcda165221e542f87ed))
+- MCP tools `list_tasks` and `next_task` support `due:overdue`, `due:today`, `due:tomorrow`, `due:this-week` and `due:next-week` for open tasks. ([b238544](https://github.com/vf-tech/kanzo/commit/b2385444ba69791a02a56618985f794b0aff6970))
+
 ## 0.4.4
 
 ### New features

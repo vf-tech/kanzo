@@ -7,12 +7,12 @@
     "url": "https://github.com/vf-tech/kanzo",
     "source": "github"
   },
-  "version": "0.4.4",
+  "version": "0.4.5",
   "packages": [
     {
       "registryType": "cargo",
       "identifier": "kanzo",
-      "version": "0.4.4",
+      "version": "0.4.5",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }]
     }
