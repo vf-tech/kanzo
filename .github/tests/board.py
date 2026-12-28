@@ -189,6 +189,147 @@ class Board(unittest.TestCase):
         expect(page.locator(".chip")).to_have_count(0)
         expect(page.locator("#list .title")).to_have_count(26)
 
+    def pick_bound(self, page, bound, value):
+        page.locator("#date-" + bound).click()
+        picker = page.locator("#due-dialog")
+        expect(picker.locator(".due-days span").first).to_have_text("Mon")
+        picker.locator("input").fill(value)
+        picker.get_by_role("button", name="Save").click()
+
+    def test_date_single_day_end_only_and_cancel(self):
+        self.start()
+        self.project()
+        self.task("Earlier", due_date="2024-02-28")
+        self.task("Leap day", due_date="2024-02-29")
+        self.task("Later", due_date="2024-03-01")
+        self.task("Undated")
+        page = self.page(locale="en-US")
+        page.goto(self.url)
+        titles = page.locator(".card .title")
+        menu = page.locator("#date-filter")
+        menu.click()
+        expect(page.locator("#date-apply")).to_be_disabled()
+        self.pick_bound(page, "to", "2024-02-29")
+        page.locator("#date-apply").click()
+        expect(titles).to_have_text(["Earlier", "Leap day"])
+        page.reload()
+        menu.click()
+        expect(page.locator("#date-to")).to_have_text("2024-02-29")
+        expect(page.locator("#date-from")).to_have_text("Select date")
+        self.pick_bound(page, "from", "2024-02-29")
+        page.locator("#date-apply").click()
+        expect(titles).to_have_text(["Leap day"])
+        menu.click()
+        self.pick_bound(page, "to", "2024-03-01")
+        page.keyboard.press("Escape")
+        expect(page.locator("#date-dialog")).not_to_be_visible()
+        menu.click()
+        expect(page.locator("#date-to")).to_have_text("2024-02-29")
+        page.locator("#date-cancel").click()
+        expect(titles).to_have_text(["Leap day"])
+        page.locator("#filters .chip button").click()
+        expect(titles).to_have_count(4)
+
+    def test_date_filter_preserves_tag_priority_and_negation(self):
+        self.start()
+        self.project()
+        for title, tags, priority, due in [
+            ("Match", "bug", "P0", "2000-01-01"),
+            ("Future", "bug", "P0", "2099-01-01"),
+            ("Low", "bug", "P3", "2000-01-01"),
+            ("Other", "docs", "P0", "2000-01-01"),
+            ("Excluded", "bug,skip", "P0", "2000-01-01"),
+        ]:
+            task = self.task(title, due_date=due)
+            self.api.patch(f"/api/tasks/{task}", data={"priority": priority, "tags": tags})
+        page = self.page()
+        page.goto(self.url)
+        query = "tag:bug priority:P0 -tag:skip"
+        page.locator("#filter").fill(query)
+        page.locator("#filter").press("Enter")
+        titles = page.locator(".card .title")
+        expect(titles).to_have_text(["Match", "Future"])
+        page.locator("#date-filter").click()
+        page.locator("#date-presets").get_by_text("Overdue").click()
+        expect(titles).to_have_text(["Match"])
+        page.reload()
+        expect(titles).to_have_text(["Match"])
+        page.locator("#date-filter").click()
+        page.locator("#date-clear").click()
+        expect(titles).to_have_text(["Match", "Future"])
+        expect(page.locator("#filters .chip")).to_have_text(query)
+
+    def test_date_filter_includes_finished_history_beyond_default_window(self):
+        self.start()
+        self.project()
+        self.api.patch("/api/settings", data={"closed": True})
+        for status in ["done", "closed"]:
+            self.task("Old " + status, status=status, due_date="2000-01-01")
+            for n in range(50):
+                self.task(f"{status} {n}", status=status, due_date="2001-01-01")
+        self.task("Still open", due_date="2000-01-01")
+        page = self.page(locale="en-US")
+        page.goto(self.url)
+        titles = page.locator(".card .title")
+        expect(titles).to_have_count(101)
+        page.locator("#date-filter").click()
+        self.pick_bound(page, "to", "2000-01-01")
+        page.locator("#date-apply").click()
+        expect(titles).to_have_count(3)
+        self.assertCountEqual(titles.all_text_contents(), ["Old done", "Old closed", "Still open"])
+        page.locator("#date-filter").click()
+        page.locator("#date-presets").get_by_text("Overdue").click()
+        expect(titles).to_have_text(["Still open"])
+
+    def test_date_filter_created_and_updated_intersection(self):
+        self.start()
+        self.project()
+        for title, created, updated in [
+            ("Both", "2025-12-31", "2026-01-01"),
+            ("Only created", "2025-12-31", "2025-12-31"),
+            ("Only updated", "2026-01-01", "2026-01-01"),
+        ]:
+            task = self.task(title)
+            with closing(sqlite3.connect(self.home / "kanzo.db")) as db, db:
+                db.execute("UPDATE tasks SET created_at=?, updated_at=? WHERE id=?",
+                           (created + "T00:00:00Z", updated + "T23:59:59Z", task))
+        page = self.page(locale="en-US", timezone_id="Europe/Istanbul")
+        page.goto(self.url)
+        titles = page.locator(".card .title")
+        for field, bound, day, expected in [
+            ("created", "to", "2025-12-31", ["Both", "Only created"]),
+            ("updated", "from", "2026-01-01", ["Both"]),
+        ]:
+            page.locator("#date-filter").click()
+            page.locator("#date-kind").select_option(field)
+            expect(page.locator("#date-presets")).not_to_be_visible()
+            self.pick_bound(page, bound, day)
+            page.locator("#date-apply").click()
+            expect(titles).to_have_text(expected)
+        page.reload()
+        expect(titles).to_have_text(["Both"])
+        page.locator("#date-filter").click()
+        page.locator("#date-kind").select_option("created")
+        page.locator("#date-clear").click()
+        expect(titles).to_have_text(["Both", "Only updated"])
+
+    def test_date_filter_requeries_at_local_midnight_without_writes(self):
+        self.start()
+        self.project()
+        self.task("Due today", due_date=str(date.today()))
+        page = self.page(timezone_id="Europe/Istanbul")
+        page.clock.install(time="2028-02-29T20:58:00Z")
+        page.clock.pause_at("2028-02-29T20:59:30Z")
+        page.goto(self.url)
+        page.locator("#date-filter").click()
+        page.locator("#date-presets").get_by_text("Today", exact=True).click()
+        expect(page.locator("#filters .chip")).to_have_text("Today")
+        # The browser clock is virtual. Verify the refresh request without
+        # assuming that the independent server clock advances along with it.
+        with page.expect_response(lambda r: "/api/board?" in r.url and "due%3Atoday" in r.url) as refresh:
+            page.clock.fast_forward(61000)
+        self.assertTrue(refresh.value.ok)
+
     def test_date_bounds_use_the_monday_calendar_and_do_not_edit_tasks(self):
         self.start()
         self.project()
@@ -200,29 +341,22 @@ class Board(unittest.TestCase):
         page = self.page(viewport={"width": 360, "height": 740}, locale="en-US")
         page.goto(self.url)
 
-        def pick(bound, value):
-            page.locator("#date-" + bound).click()
-            picker = page.locator("#due-dialog")
-            expect(picker.locator(".due-days span").first).to_have_text("Mon")
-            picker.locator("input").fill(value)
-            picker.get_by_role("button", name="Save").click()
-
         titles = page.locator(".card .title")
         page.locator("#date-filter").click()
-        pick("from", "2024-02-29")
-        pick("to", "2024-02-28")
+        self.pick_bound(page, "from", "2024-02-29")
+        self.pick_bound(page, "to", "2024-02-28")
         expect(page.locator("#date-apply")).to_be_disabled()
         expect(page.locator("#date-error")).to_be_visible()
-        pick("to", "2024-03-01")
+        self.pick_bound(page, "to", "2024-03-01")
         page.locator("#date-apply").click()
         expect(titles).to_have_text(["Leap", "March"])
         page.locator("#date-filter").click()
-        pick("to", "")
+        self.pick_bound(page, "to", "")
         page.locator("#date-apply").click()
         expect(titles).to_have_text(["Leap", "March", "Later"])
         page.locator("#date-filter").click()
         page.locator("#date-kind").select_option("created")
-        pick("to", "2000-01-01")
+        self.pick_bound(page, "to", "2000-01-01")
         page.locator("#date-apply").click()
         expect(titles).to_have_count(0)
         expect(page.locator("#filters .chip")).to_have_count(2)
@@ -232,7 +366,7 @@ class Board(unittest.TestCase):
         expect(titles).to_have_text(["Leap", "March", "Later"])
         page.locator("#date-filter").click()
         page.locator("#date-kind").select_option("updated")
-        pick("from", "2100-01-01")
+        self.pick_bound(page, "from", "2100-01-01")
         page.locator("#date-apply").click()
         expect(titles).to_have_count(0)
         self.assertEqual(before, self.api.get("/api/board").json()["tasks"])

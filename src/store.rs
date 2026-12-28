@@ -3323,6 +3323,52 @@ mod tests {
     }
 
     #[test]
+    fn due_ranges_include_endpoints_and_handle_missing_dates() {
+        let (_dir, s) = store();
+        let p = s.create_project("demo", "", None).unwrap();
+        for (title, day) in [("A", "2024-02-28"), ("B", "2024-02-29"), ("C", "2024-03-01"), ("D", "")] {
+            s.create_task_in(p.id, title, TaskPatch { due_date: Some(day.into()), ..Default::default() }).unwrap();
+        }
+        for (query, expected) in [
+            ("due:2024-02-29", "B"),
+            ("due:2024-02-28..2024-02-29", "AB"),
+            ("due:2024-02-29..2024-02-29", "B"),
+            ("due:2024-03-01..2024-02-29", ""),
+            ("due:<2024-02-29", "A"),
+            ("due:<=2024-02-29", "AB"),
+            ("due:>=2024-02-29", "BC"),
+            ("due:>2024-02-29", "C"),
+            ("-due:2024-02-28..2024-02-29", "CD"),
+            ("has:due -due:2024-02-29", "AC"),
+            ("no:due", "D"),
+        ] {
+            let tasks = s.search(query, None).unwrap();
+            let mut found = titles(&tasks);
+            found.sort_unstable();
+            assert_eq!(found.concat(), expected, "{query}");
+        }
+    }
+
+    #[test]
+    fn creation_and_update_filters_use_distinct_utc_days() {
+        let (_dir, s) = store();
+        let p = s.create_project("demo", "", None).unwrap();
+        s.create_task(p.id, "Year end", "").unwrap();
+        s.conn
+            .execute("UPDATE tasks SET created_at='2025-12-31T23:59:59Z', updated_at='2026-01-01T00:00:00Z'", [])
+            .unwrap();
+        for (q, count) in [
+            ("created:2025-12-31 updated:2026-01-01", 1),
+            ("created:2026-01-01", 0),
+            ("updated:2025-12-31", 0),
+            ("created:<=2025-12-31 updated:>=2026-01-01", 1),
+            ("updated:2025-12-31..2026-01-01 no:due", 1),
+        ] {
+            assert_eq!(s.search(q, None).unwrap().len(), count, "{q}");
+        }
+    }
+
+    #[test]
     fn relative_due_filters_use_monday_to_sunday_and_open_tasks() {
         let conn = Connection::open_in_memory().unwrap();
         let matches = |filter, today: &str, due: Option<&str>, status: &str| {
