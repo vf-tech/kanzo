@@ -209,6 +209,8 @@ A service can follow the board as it changes, like starting an agent when a task
 
 ## Filter and search
 
+Use **Date** beside the filter box to filter by due, created or updated date. Choose a due date shortcut or set either or both inclusive bounds and click **Apply**. Pick the same day twice for a single day. **Clear filter** removes the selected field’s filter and leaves other filters in place. Created and updated dates use UTC.
+
 For MCP, call `list_tasks` with `{"project":"all","filter":"due:today"}` to list open tasks due today. Use `due:overdue`, `due:tomorrow`, `due:this-week` or `due:next-week` for other periods. Weeks run Monday through Sunday in the board server’s local time, including earlier days of the current week. These five filters exclude undated, done and closed tasks. With the same filter, `next_task` claims a matching task and moves it to doing.
 
 > [!TIP]

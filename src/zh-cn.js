@@ -7,6 +7,21 @@
 // 2 条评论, 3 台电脑. Status names translate the column titles only; the stored
 // status values (todo, doing, …) and the MCP API stay English.
 const ZH_CN = {
+  "Date": "日期",
+  "Filter by date": "按日期筛选",
+  "Overdue": "已逾期",
+  "This week": "本周",
+  "Next week": "下周",
+  "No due date": "无截止日期",
+  "Date field": "日期字段",
+  "From": "开始日期",
+  "Through": "结束日期",
+  "Apply": "应用",
+  "Clear filter": "清除筛选",
+  "Select date": "选择日期",
+  "End date must be on or after start date.": "结束日期不能早于开始日期。",
+  "Created and updated dates use UTC.": "创建和更新日期使用 UTC。",
+  "Relative dates show open tasks. Other filters include finished tasks.": "相对日期只显示未完成的任务。其他筛选条件也包括已完成的任务。",
   "Enter a valid date (YYYY-MM-DD)": "请输入有效日期 (YYYY-MM-DD)",
   "Save": "保存",
   "Clear": "清除",

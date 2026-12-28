@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from contextlib import closing, contextmanager
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
@@ -156,6 +157,85 @@ class Board(unittest.TestCase):
                 expect(trigger).to_have_text("Set date")
                 self.assertNotIn("due_date", self.api.get(f"/api/tasks/{task}").json()["task"])
                 page.close()
+
+    def test_date_presets_combine_with_text_and_replace_each_other(self):
+        self.start()
+        self.project()
+        today = date.today()
+        for days in range(-8, 15):
+            self.task(f"Release {days}", due_date=str(today + timedelta(days=days)))
+        self.task("Release undated")
+        self.task("Other", due_date=str(today))
+        self.task("Release finished", due_date=str(today), status="done")
+        page = self.page()
+        page.goto(self.url)
+        page.locator("#filter").fill("Release")
+        monday = -today.weekday()
+        for label, offsets in [
+            ("Today", [0]), ("Tomorrow", [1]), ("Overdue", range(-8, 0)),
+            ("This week", range(monday, monday+7)), ("Next week", range(monday+7, monday+14)),
+            ("No due date", ["undated"]),
+        ]:
+            page.locator("#date-filter").click()
+            page.locator("#date-presets").get_by_role("button", name=label, exact=True).click()
+            expect(page.locator("#filters .chip")).to_have_count(1)
+            expect(page.locator(".card .title")).to_have_text([f"Release {n}" for n in offsets])
+        page.locator("#view").click()
+        expect(page.locator("#list .title")).to_have_text("Release undated")
+        page.reload()
+        expect(page.locator("#list .title")).to_have_text("Release undated")
+        page.locator("#date-filter").click()
+        page.locator("#date-clear").click()
+        expect(page.locator(".chip")).to_have_count(0)
+        expect(page.locator("#list .title")).to_have_count(26)
+
+    def test_date_bounds_use_the_monday_calendar_and_do_not_edit_tasks(self):
+        self.start()
+        self.project()
+        self.task("Old", due_date="2024-02-28")
+        self.task("Leap", due_date="2024-02-29")
+        self.task("March", due_date="2024-03-01")
+        self.task("Later", due_date="2024-03-02")
+        before = self.api.get("/api/board").json()["tasks"]
+        page = self.page(viewport={"width": 360, "height": 740}, locale="en-US")
+        page.goto(self.url)
+
+        def pick(bound, value):
+            page.locator("#date-" + bound).click()
+            picker = page.locator("#due-dialog")
+            expect(picker.locator(".due-days span").first).to_have_text("Mon")
+            picker.locator("input").fill(value)
+            picker.get_by_role("button", name="Save").click()
+
+        titles = page.locator(".card .title")
+        page.locator("#date-filter").click()
+        pick("from", "2024-02-29")
+        pick("to", "2024-02-28")
+        expect(page.locator("#date-apply")).to_be_disabled()
+        expect(page.locator("#date-error")).to_be_visible()
+        pick("to", "2024-03-01")
+        page.locator("#date-apply").click()
+        expect(titles).to_have_text(["Leap", "March"])
+        page.locator("#date-filter").click()
+        pick("to", "")
+        page.locator("#date-apply").click()
+        expect(titles).to_have_text(["Leap", "March", "Later"])
+        page.locator("#date-filter").click()
+        page.locator("#date-kind").select_option("created")
+        pick("to", "2000-01-01")
+        page.locator("#date-apply").click()
+        expect(titles).to_have_count(0)
+        expect(page.locator("#filters .chip")).to_have_count(2)
+        page.locator("#date-filter").click()
+        page.locator("#date-kind").select_option("created")
+        page.locator("#date-clear").click()
+        expect(titles).to_have_text(["Leap", "March", "Later"])
+        page.locator("#date-filter").click()
+        page.locator("#date-kind").select_option("updated")
+        pick("from", "2100-01-01")
+        page.locator("#date-apply").click()
+        expect(titles).to_have_count(0)
+        self.assertEqual(before, self.api.get("/api/board").json()["tasks"])
 
     def test_midnight_only_marks_open_tasks(self):
         self.start()

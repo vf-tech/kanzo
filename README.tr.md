@@ -210,6 +210,8 @@ Bir servis, panonun tamamını tekrar tekrar okumadan değişiklikleri takip ede
 
 ## Filtrele ve ara
 
+Filtre kutusunun yanındaki **Date** düğmesinden son tarih, oluşturulma veya güncellenme tarihini seç. Son tarih için hazır seçeneklerden birine tıkla ya da **From** ve **Through** alanlarından birini veya ikisini doldurup **Apply** düğmesine bas. İki sınır da dahildir. Aynı günü iki kez seçerek tek bir günü görebilirsin. **Clear filter** seçili tarih alanını temizler. Diğer filtreler korunur. Oluşturulma ve güncellenme tarihleri UTC'ye göredir.
+
 MCP'de `list_tasks` çağrısına `{"project":"all","filter":"due:today"}` vererek bugün teslim edilecek açık işleri listeleyebilirsin. Diğer seçenekler gecikenler için `due:overdue`, yarın için `due:tomorrow`, bu hafta için `due:this-week` ve gelecek hafta için `due:next-week`. Hafta, Kanzo sunucusunun yerel saatine göre pazartesi başlayıp pazar biter. Bu haftanın geçmiş günleri de dahildir. Bu beş filtre tarihsiz, tamamlanmış ve kapatılmış görevleri dışarıda bırakır. `next_task` aynı filtreyle eşleşen bir görevi alıp `doing` sütununa taşır.
 
 > [!TIP]

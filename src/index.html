@@ -193,6 +193,22 @@ header .repo-link .icon svg { width: 14px; height: 14px; }
 }
 #filter:focus { border-color: var(--link); }
 #filter.on { border-color: var(--link); background: color-mix(in srgb, var(--link) 8%, transparent); }
+#date-filter { display: inline-flex; gap: 6px; width: auto; align-items: center; padding: 7px 11px; border: 1px solid var(--border); border-radius: 99px; font-size: 13px; }
+#date-filter[hidden], #date-presets[hidden] { display: none; }
+#date-dialog { padding: 18px; }
+#date-dialog .date-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#date-dialog .ghost { width: auto; }
+#date-dialog strong { font-size: 16px; }
+#date-kind { width: 100%; margin: 12px 0; }
+#date-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#date-presets button, #date-dialog label button { border: 1px solid var(--border); border-radius: 9px; padding: 8px; background: var(--panel); color: var(--text); }
+#date-presets button:hover, #date-dialog label button:hover { background: var(--hover); }
+#date-filter.on, #date-presets button[aria-pressed=true] { color: var(--link); border-color: var(--link); background: color-mix(in srgb, var(--link) 8%, transparent); }
+#date-dialog label { display: grid; flex: 1; gap: 4px; font-size: 13px; color: var(--muted); }
+#date-dialog p { margin: 8px 0 14px; font-size: 12px; color: var(--muted); }
+#date-dialog #date-error { color: var(--danger); }
+#date-dialog .date-row:last-child { margin-top: 16px; }
+#date-dialog button:disabled { opacity: .45; cursor: default; }
 #filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 4px 0 12px; border-radius: 99px;
@@ -364,12 +380,12 @@ html:not([data-hide~="waiting"]) .card.waiting:not(:hover) { opacity: .6; }
 .props span { color: var(--text); }
 .props > [data-prop] { display: contents; }
 #p-due { padding: 5px 12px; background: var(--col); border: 1px solid var(--border); border-radius: 9px; }
-#due-dialog { width: min(344px, 96vw); border: 1px solid var(--border); padding: 14px; border-radius: 18px;
+#date-dialog, #due-dialog { width: min(344px, 96vw); border: 1px solid var(--border); padding: 14px; border-radius: 18px;
   background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
-#due-dialog::backdrop { background: rgba(0,0,0,.26); }
+#date-dialog::backdrop, #due-dialog::backdrop { background: rgba(0,0,0,.26); }
 #due-dialog button { padding: 6px; min-height: 34px; background: transparent; border: none; border-radius: 9px; }
 #due-dialog button:hover, #p-due:hover { background: var(--hover); }
-#due-dialog :focus-visible, #p-due:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+#date-dialog :focus-visible, #due-dialog :focus-visible, #p-due:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
 #due-dialog button:disabled { opacity: .3; cursor: default; }
 .due-head, .due-actions, #due-dialog form { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .due-head:first-child button { width: 36px; font-size: 22px; line-height: 1; }
@@ -639,6 +655,7 @@ html:not(.ready) aside { visibility: hidden; }
     <div class="info" id="header"></div>
     <div id="filters"></div>
     <span class="query" id="filter-box" hidden><span class="query-mirror" aria-hidden="true"><span></span></span><input type="search" id="filter" placeholder="Filter board" title="Show only the tasks that match, like tag:bug or -status:done (f)" aria-label="Filter the board" autocomplete="off" spellcheck="false"></span>
+    <button class="ghost" id="date-filter" title="Filter by date" aria-label="Filter by date" aria-haspopup="dialog" aria-controls="date-dialog" hidden><span class="icon" data-icon="calendar"></span>Date</button>
     <span id="list-tools" hidden>
       <label class="pick"><span aria-hidden="true">Sort by</span><select class="field" id="list-sort" aria-label="Sort by"><option value="">Board order</option><option value="updated_at">Updated</option><option value="created_at">Created</option><option value="due_date">Due date</option><option value="title">Title</option><option value="priority">Priority</option><option value="id">ID</option></select></label>
       <label class="pick"><span aria-hidden="true">Group by</span><select class="field" id="list-group" aria-label="Group by"><option value="">None</option><option value="status">Status</option><option value="project">Project</option><option value="priority">Priority</option><option value="tags">Tag</option></select></label>
@@ -703,6 +720,26 @@ html:not(.ready) aside { visibility: hidden; }
   </div>
 </div>
 
+<dialog id="date-dialog" aria-labelledby="date-title">
+  <div class="date-row">
+    <strong id="date-title">Filter by date</strong>
+    <button class="ghost" id="date-cancel" aria-label="Cancel"><span class="icon" data-icon="close"></span></button>
+  </div>
+  <select id="date-kind" class="field" aria-label="Date field">
+    <option value="due">Due date</option><option value="created">Created</option><option value="updated">Updated</option>
+  </select>
+  <div id="date-presets"></div>
+  <p id="date-hint"></p>
+  <div class="date-row">
+    <label>From<button id="date-from" aria-haspopup="dialog"></button></label>
+    <label>Through<button id="date-to" aria-haspopup="dialog"></button></label>
+  </div>
+  <p id="date-error" role="alert" hidden>End date must be on or after start date.</p>
+  <div class="date-row">
+    <button class="ghost" id="date-clear">Clear filter</button>
+    <button class="btn primary" id="date-apply">Apply</button>
+  </div>
+</dialog>
 <dialog id="due-dialog" aria-label="Due date"></dialog>
 <div class="search-dialog" id="settings-dialog" hidden>
   <div class="settings-window" role="dialog" aria-labelledby="settings-title">
