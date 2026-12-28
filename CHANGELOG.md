@@ -1,3 +1,14 @@
+## 0.4.6
+
+### New features
+
+- Filter the board and list by due, created or updated date. Choose a quick due date filter or an inclusive range and combine it with text, tags and priority. ([376cfd9](https://github.com/vf-tech/kanzo/commit/376cfd9c3f200c007d97db99d76fc35033def424))
+
+### Tests
+
+- Check date boundaries, finished task history, combined filters and the midnight refresh. ([8fa5373](https://github.com/vf-tech/kanzo/commit/8fa537338c8bfc8a639409867607c1259f0f3bea))
+- Exercise the installed app in Chromium and verify that boards can move between this fork and v0.4.3. ([3156eb2](https://github.com/vf-tech/kanzo/commit/3156eb270223ae07a223b956004ab82e72ffc251))
+
 ## 0.4.5
 
 ### New features
